@@ -685,6 +685,52 @@ async def test_devices_set_led_override_propagates_transport_error() -> None:
     await client.close()
 
 
+@pytest.mark.parametrize("connection_type", [ConnectionType.LOCAL, ConnectionType.REMOTE])
+@pytest.mark.parametrize("brightness", [0, 1, 50, 100])
+async def test_devices_set_led_brightness_sends_one_field_put(
+    brightness: int, connection_type: ConnectionType
+) -> None:
+    """devices.set_led_brightness PUTs only led_override_color_brightness."""
+    session = _Session([{"meta": {"rc": "ok"}, "data": []}])
+    client = _led_client(session, connection_type)
+
+    assert await client.devices.set_led_brightness("default", LEGACY_DEVICE_ID, brightness) is True
+
+    assert len(session.requests) == 1
+    request = session.requests[0]
+    assert request["method"] == "PUT"
+    assert request["url"] == LED_URLS[connection_type] + LEGACY_DEVICE_ID
+    assert request["json"] == {"led_override_color_brightness": brightness}
+    await client.close()
+
+
+@pytest.mark.parametrize("brightness", [True, False, -1, 101, 50.0, 50.5, "50", None])
+async def test_devices_set_led_brightness_rejects_invalid_value_before_request(
+    brightness: Any,
+) -> None:
+    """Booleans, non-integers, and out-of-range values raise ValueError without I/O."""
+    session = _Session([])
+    client = _client(session)
+
+    with pytest.raises(ValueError, match="LED brightness must be an integer between 0 and 100"):
+        await client.devices.set_led_brightness("default", LEGACY_DEVICE_ID, brightness)
+
+    assert session.requests == []
+    await client.close()
+
+
+async def test_devices_set_led_brightness_propagates_transport_error() -> None:
+    """A controller error status escapes as the mapped library exception."""
+    session = _Session([_Response("Not found", status=404)])
+    client = _client(session)
+
+    with pytest.raises(UniFiNotFoundError):
+        await client.devices.set_led_brightness("default", LEGACY_DEVICE_ID, 50)
+
+    assert len(session.requests) == 1
+    await client.close()
+
+
 async def test_routes_list_routes_pins_request_and_models() -> None:
     """routes.list_routes pins GET /proxy/network/v2/api/site/{site}/trafficroutes."""
     raw_route = {"_id": "rt-1", "description": "WAN Route", "enabled": True}

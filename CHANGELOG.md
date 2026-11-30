@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `DevicesEndpoint.set_led_brightness(site_name, device_id, brightness)` sets the status LED brightness percentage (`0..100`) on a Network device, for status LED brightness control in `ha-unifi-insights` (tinkerologie/ha-unifi-insights#523). Sends `PUT` to the classic `rest/device/{_id}` route with `{"led_override_color_brightness": brightness}` only. Booleans, non-integers, and out-of-range values raise `ValueError` before a request. `device_id` is the legacy `_id` from `/stat/device` (#102).
+
 ## [3.3.0] - 2026-11-12
 
 ### Added
