@@ -65,6 +65,8 @@ DEVICE_ACTIONS: Final = frozenset({"RESTART"})
 PORT_ACTIONS: Final = frozenset({"POWER_CYCLE"})
 # ``"default"`` hands the LED back to the site-wide LED setting.
 LED_OVERRIDE_MODES: Final = frozenset({"on", "off", "default"})
+LED_BRIGHTNESS_MIN: Final[int] = 0
+LED_BRIGHTNESS_MAX: Final[int] = 100
 
 
 class DevicesEndpoint:
@@ -648,4 +650,45 @@ class DevicesEndpoint:
             raise ValueError(msg)
         put_path = self._client.build_legacy_api_path(site_name, f"/rest/device/{device_id}")
         await self._client._put(put_path, json_data={"led_override": mode})
+        return True
+
+    async def set_led_brightness(self, site_name: str, device_id: str, brightness: int) -> bool:
+        """
+        Set the status LED brightness on a device.
+
+        Sends ``PUT`` to the legacy ``rest/device/{device_id}`` route with
+        ``{"led_override_color_brightness": brightness}`` and no other field.
+        The controller applies the fields it receives, so a one-field body
+        leaves ``led_override``, ``led_override_color``, and every other
+        device setting unchanged.
+
+        Args:
+            site_name: The UniFi site name, for example ``default``.
+            device_id: The legacy device ``_id`` from ``/stat/device``. The
+                Integration API device ID is not valid on this route.
+            brightness: Integer percentage in ``0..100``.
+
+        Returns:
+            True when the request completes. The controller response is not
+            examined, so True does not confirm the applied brightness.
+
+        Raises:
+            ValueError: If ``brightness`` is a boolean, not an ``int``, or
+                outside ``0..100``. No request is sent.
+            UniFiError: Any transport error from the request, such as
+                ``UniFiNotFoundError`` for an unknown ``device_id``, propagates.
+
+        """
+        if (
+            isinstance(brightness, bool)
+            or not isinstance(brightness, int)
+            or not (LED_BRIGHTNESS_MIN <= brightness <= LED_BRIGHTNESS_MAX)
+        ):
+            msg = (
+                f"LED brightness must be an integer between "
+                f"{LED_BRIGHTNESS_MIN} and {LED_BRIGHTNESS_MAX}"
+            )
+            raise ValueError(msg)
+        put_path = self._client.build_legacy_api_path(site_name, f"/rest/device/{device_id}")
+        await self._client._put(put_path, json_data={"led_override_color_brightness": brightness})
         return True
