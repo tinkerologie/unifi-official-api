@@ -509,6 +509,12 @@ def test_fob_parses_keypad_and_arm_control_settings() -> None:
     assert isinstance(fob.keypad_settings, FobKeypadSettings)
     assert fob.keypad_settings.beep_enabled is True
     assert fob.keypad_settings.beep_volume == 60
+    assert fob.keypad_settings.arm_indicator_enabled is True
+    assert fob.keypad_settings.arm_indicator_interval == 5
+    assert fob.keypad_settings.arm_indicator_brightness == 40
+    assert fob.keypad_settings.night_indicator_enabled is False
+    assert fob.keypad_settings.night_indicator_interval == 60
+    assert fob.keypad_settings.night_indicator_brightness == 1
     assert isinstance(fob.arm_control_settings, FobArmControlSettings)
     assert fob.arm_control_settings.enabled is True
     assert fob.arm_control_settings.arm_profile_id == "arm_profile_away"
@@ -516,6 +522,32 @@ def test_fob_parses_keypad_and_arm_control_settings() -> None:
     assert fob.feature_flags == {
         "buttons": ["arm", "disarm", "night"],
         "hasKeypad": True,
+    }
+
+
+def test_fob_keypad_indicator_settings_round_trip_by_alias() -> None:
+    """Protect 7.4.112 Arm and Night key indicator settings dump under their aliases."""
+    settings = FobKeypadSettings.model_validate(
+        {
+            "armIndicatorEnabled": True,
+            "armIndicatorInterval": 75,
+            "armIndicatorBrightness": 0,
+            "nightIndicatorEnabled": True,
+            "nightIndicatorInterval": 2,
+            "nightIndicatorBrightness": 100,
+        }
+    )
+
+    # Out-of-range values are kept rather than dropping the fob.
+    assert settings.arm_indicator_interval == 75
+    assert settings.arm_indicator_brightness == 0
+    assert settings.model_dump(by_alias=True, exclude_none=True) == {
+        "armIndicatorEnabled": True,
+        "armIndicatorInterval": 75,
+        "armIndicatorBrightness": 0,
+        "nightIndicatorEnabled": True,
+        "nightIndicatorInterval": 2,
+        "nightIndicatorBrightness": 100,
     }
 
 
@@ -539,6 +571,8 @@ def test_fob_tolerates_keypad_values_outside_the_spec() -> None:
     assert fob.keypad_settings is not None
     assert fob.keypad_settings.beep_volume == 150
     assert fob.keypad_settings.beep_enabled is None
+    assert fob.keypad_settings.arm_indicator_enabled is None
+    assert fob.keypad_settings.night_indicator_interval is None
     assert fob.arm_control_settings is not None
     assert fob.arm_control_settings.enabled is None
     dumped = fob.model_dump(by_alias=True)

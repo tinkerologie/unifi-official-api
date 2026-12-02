@@ -18,6 +18,7 @@ from unifi_official_api.exceptions import (
 )
 from unifi_official_api.protect import (
     ExternalArmProfile,
+    ExternalArmProfilePinCode,
     ExternalArmProfileState,
     UniFiProtectClient,
 )
@@ -420,6 +421,197 @@ class TestExternalArmProfileValidation:
             await client.external_arm_profiles.update("profile-1", title=None)  # type: ignore[arg-type]
 
         assert session.requests == []
+
+
+class TestExternalArmProfilePinCodes:
+    """Protect 7.4.112 titled PIN lists and PIN behaviour flags."""
+
+    _PINS: tuple[ExternalArmProfilePinCode, ...] = (
+        {"title": "Owner", "code": "4839"},
+        {"title": "Guest", "code": "0007"},
+    )
+
+    async def test_profile_parses_pin_behaviour_flags(self) -> None:
+        client, _session = _local(
+            _Response({"id": "profile-1", "arms_without_pin": True, "skips_pin_lockout": False})
+        )
+
+        profile = await client.external_arm_profiles.get("profile-1")
+
+        assert profile.arms_without_pin is True
+        assert profile.skips_pin_lockout is False
+        dumped = profile.model_dump()
+        assert dumped["arms_without_pin"] is True
+        assert dumped["skips_pin_lockout"] is False
+
+    async def test_older_profile_leaves_pin_behaviour_flags_unset(self) -> None:
+        profile = ExternalArmProfile.model_validate({"id": "profile-1", "has_pin": True})
+
+        assert profile.arms_without_pin is None
+        assert profile.skips_pin_lockout is None
+
+    async def test_create_sends_pin_codes(self) -> None:
+        client, session = _local(_Response({"id": "profile-1", "has_pin": True}))
+
+        created = await client.external_arm_profiles.create("Home", pin_codes=list(self._PINS))
+
+        assert created.has_pin is True
+        assert session.requests[0]["json"] == {
+            "title": "Home",
+            "pin_codes": [
+                {"title": "Owner", "code": "4839"},
+                {"title": "Guest", "code": "0007"},
+            ],
+        }
+
+    async def test_create_accepts_a_tuple_and_sends_a_list(self) -> None:
+        client, session = _local(_Response(_PROFILE))
+
+        await client.external_arm_profiles.create("Home", pin_codes=self._PINS)
+
+        assert session.requests[0]["json"]["pin_codes"] == list(self._PINS)
+
+    @pytest.mark.parametrize("pin_codes", [None, []], ids=["null", "empty"])
+    async def test_update_clears_pin_codes(self, pin_codes: Any) -> None:
+        client, session = _local(_Response(_PROFILE))
+
+        await client.external_arm_profiles.update("profile-1", pin_codes=pin_codes)
+
+        assert session.requests[0]["method"] == "PATCH"
+        assert session.requests[0]["json"] == {"pin_codes": pin_codes}
+
+    async def test_update_replaces_pin_codes(self) -> None:
+        client, session = _local(_Response(_PROFILE))
+
+        await client.external_arm_profiles.update("profile-1", pin_codes=self._PINS)
+
+        assert session.requests[0]["json"] == {"pin_codes": list(self._PINS)}
+
+    async def test_fifty_pin_codes_are_accepted(self) -> None:
+        client, session = _local(_Response(_PROFILE))
+        pins: list[ExternalArmProfilePinCode] = [
+            {"title": f"PIN {n}", "code": f"{n:04d}"} for n in range(50)
+        ]
+
+        await client.external_arm_profiles.update("profile-1", pin_codes=pins)
+
+        assert len(session.requests[0]["json"]["pin_codes"]) == 50
+
+    @pytest.mark.parametrize("method", ["create", "update"])
+    @pytest.mark.parametrize("pin_code", ["483920", None])
+    async def test_pin_code_and_pin_codes_are_exclusive(
+        self, method: str, pin_code: str | None
+    ) -> None:
+        client, session = _local()
+        endpoint = client.external_arm_profiles
+        call = (
+            endpoint.create("Home", pin_code=pin_code, pin_codes=self._PINS)
+            if method == "create"
+            else endpoint.update("profile-1", pin_code=pin_code, pin_codes=self._PINS)
+        )
+
+        with pytest.raises(ValueError, match="cannot be sent together") as caught:
+            await call
+
+        assert "4839" not in str(caught.value)
+        assert session.requests == []
+
+    @pytest.mark.parametrize(
+        "pin_codes",
+        [
+            "4839",
+            {"title": "Owner", "code": "4839"},
+            [{"title": f"PIN {n}", "code": f"{n:04d}"} for n in range(51)],
+            ["4839"],
+            [{"title": "Owner"}],
+            [{"code": "4839"}],
+            [{"title": "Owner", "code": "4839", "label": "x"}],
+            [{"title": "", "code": "4839"}],
+            [{"title": "   ", "code": "4839"}],
+            [{"title": "x" * 101, "code": "4839"}],
+            [{"title": 7, "code": "4839"}],
+            [{"title": "Owner", "code": "483"}],
+            [{"title": "Owner", "code": "48392"}],
+            [{"title": "Owner", "code": "48a9"}],
+            [{"title": "Owner", "code": 4839}],
+            [{"title": "Owner", "code": "\uff14\uff18\uff13\uff19"}],
+        ],
+        ids=[
+            "str",
+            "mapping",
+            "too-many",
+            "non-mapping-item",
+            "missing-code",
+            "missing-title",
+            "extra-key",
+            "empty-title",
+            "blank-title",
+            "long-title",
+            "non-str-title",
+            "short-code",
+            "long-code",
+            "non-digit-code",
+            "non-str-code",
+            "unicode-digits",
+        ],
+    )
+    async def test_invalid_pin_codes_fail_before_io_without_quoting(self, pin_codes: Any) -> None:
+        client, session = _local()
+
+        with pytest.raises(ValueError, match="pin_codes must be") as caught:
+            await client.external_arm_profiles.create("Home", pin_codes=pin_codes)
+
+        assert "4839" not in str(caught.value)
+        assert "483" not in str(caught.value)
+        assert session.requests == []
+
+    @pytest.mark.parametrize(
+        ("pin_codes", "message"),
+        [
+            (
+                [{"title": "Owner", "code": "1111"}, {"title": "OWNER", "code": "2222"}],
+                "titles must be unique",
+            ),
+            (
+                [{"title": "Owner", "code": "1111"}, {"title": "Guest", "code": "1111"}],
+                "codes must be unique",
+            ),
+        ],
+        ids=["duplicate-title-ignoring-case", "duplicate-code"],
+    )
+    async def test_duplicate_pin_codes_fail_before_io(
+        self, pin_codes: list[ExternalArmProfilePinCode], message: str
+    ) -> None:
+        client, session = _local()
+
+        with pytest.raises(ValueError, match=message) as caught:
+            await client.external_arm_profiles.update("profile-1", pin_codes=pin_codes)
+
+        assert "1111" not in str(caught.value)
+        assert session.requests == []
+
+    async def test_pin_codes_in_a_response_never_surface(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.DEBUG, logger="unifi_official_api")
+        client, _session = _local(
+            _Response(
+                {
+                    "id": "profile-1",
+                    "has_pin": True,
+                    "pin_codes": [{"title": "Owner", "code": "9152"}],
+                }
+            )
+        )
+
+        profile = await client.external_arm_profiles.update(
+            "profile-1", pin_codes=[{"title": "Owner", "code": "9152"}]
+        )
+
+        assert "9152" not in caplog.text
+        assert "9152" not in repr(profile)
+        assert "9152" not in profile.model_dump_json()
+        assert profile.has_pin is True
 
 
 class TestExternalArmProfileNonDisclosure:

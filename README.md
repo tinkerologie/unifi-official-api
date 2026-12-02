@@ -239,7 +239,7 @@ The API can return accessible metrics with `status="partialSuccess"` and a messa
 Access uses its own bearer token. The default console port is 12445.
 
 An offline test compares the HTTP methods and paths from public Protect calls
-with the OpenAPI fixture for `PROTECT_SPEC_VERSION` (7.4.96). The test skips
+with the OpenAPI fixture for `PROTECT_SPEC_VERSION` (7.4.114). The test skips
 `client.close` and `chimes.play` because they send no requests. The test checks
 only methods and paths.
 
@@ -249,6 +249,17 @@ the local alarm manager and the external endpoints refuse requests.
 The property keeps `nvr.feature_flags` compatible with existing dictionary access.
 The value is also available at `nvr.feature_flags["useExternalAlarmManager"]`
 when Protect supplies the key.
+On Protect 7.4.112 and later, give a profile one or more titled 4-digit PINs
+with `pin_codes`. Use `pin_codes` instead of the deprecated `pin_code`. Do not
+send both:
+
+```python
+await client.external_arm_profiles.update(
+    "profile-id",
+    pin_codes=[{"title": "Owner", "code": "4839"}, {"title": "Guest", "code": "1207"}],
+)
+```
+
 `client.speakers.stop_siren` stops a siren playing on a speaker.
 `client.websocket.subscribe_updates` sends one `modelKeys` query pair per key
 and yields raw add, update and remove messages:

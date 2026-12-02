@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ...validation import created_record, require_record, written_record
-from ..models import ExternalArmProfile
+from ..models import ExternalArmProfile, ExternalArmProfilePinCode
 from ._listing import ProtectListResult, parse_listing
 
 if TYPE_CHECKING:
@@ -16,6 +16,12 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _MAX_DELAY_SECONDS = 3600
+_MAX_PIN_CODES = 50
+_MAX_PIN_TITLE_LENGTH = 100
+_PIN_CODES_ERROR = (
+    "pin_codes must be null or a list of at most 50 mappings, each with only a "
+    "title of 1 to 100 characters that is not blank and a code of 4 ASCII digits"
+)
 _RESOURCE = "external arm profile"
 
 
@@ -60,6 +66,50 @@ def _validate_pin_code(value: object) -> str | None:
     ):
         raise ValueError("pin_code must be null or an ASCII digit string of 4 to 6 characters")
     return value
+
+
+def _validate_pin_codes(value: object) -> list[dict[str, str]] | None:
+    """Return the PINs as title and code mappings, or null, without quoting a value."""
+    if value is None:
+        return None
+    if not isinstance(value, list | tuple) or len(value) > _MAX_PIN_CODES:
+        raise ValueError(_PIN_CODES_ERROR)
+    pins: list[dict[str, str]] = []
+    titles: set[str] = set()
+    codes: set[str] = set()
+    for item in value:
+        if not isinstance(item, Mapping) or set(item) != {"title", "code"}:
+            raise ValueError(_PIN_CODES_ERROR)
+        title, code = item["title"], item["code"]
+        if (
+            not isinstance(title, str)
+            or not 1 <= len(title) <= _MAX_PIN_TITLE_LENGTH
+            or not title.strip()
+        ):
+            raise ValueError(_PIN_CODES_ERROR)
+        if not isinstance(code, str) or len(code) != 4 or not code.isascii() or not code.isdigit():
+            raise ValueError(_PIN_CODES_ERROR)
+        if title.lower() in titles:
+            raise ValueError("pin_codes titles must be unique, ignoring case")
+        if code in codes:
+            raise ValueError("pin_codes codes must be unique")
+        titles.add(title.lower())
+        codes.add(code)
+        pins.append({"title": title, "code": code})
+    return pins
+
+
+def _pin_codes_field(value: object) -> Any:
+    """Validate a supplied PIN list, passing the unset sentinel through untouched."""
+    if isinstance(value, _Unset):
+        return value
+    return _validate_pin_codes(value)
+
+
+def _reject_both_pin_fields(pin_code: object, pin_codes: object) -> None:
+    """Raise when ``pin_code`` and ``pin_codes`` are both supplied."""
+    if not isinstance(pin_code, _Unset) and not isinstance(pin_codes, _Unset):
+        raise ValueError("pin_code and pin_codes cannot be sent together")
 
 
 def _validate_alarm_ids(value: object, *, allow_none: bool) -> list[str] | None:
@@ -125,8 +175,9 @@ def _payload(**values: Any) -> dict[str, Any]:
 class ExternalArmProfilesEndpoint:
     """Endpoint for arm profiles owned by the external alarm manager.
 
-    Every request sends ``log_body=False``: requests and responses may carry a
-    write-only ``pin_code``, and response excerpts must never reach a log.
+    Every request sends ``log_body=False``: requests and responses may carry
+    write-only ``pin_code`` or ``pin_codes`` values, and response excerpts must
+    never reach a log.
     """
 
     def __init__(self, client: UniFiProtectClient) -> None:
@@ -212,6 +263,7 @@ class ExternalArmProfilesEndpoint:
         schedule: Mapping[str, Any] | _Unset | None = _UNSET,
         alarm_ids: list[str] | _Unset | None = _UNSET,
         pin_code: str | _Unset | None = _UNSET,
+        pin_codes: Sequence[ExternalArmProfilePinCode] | _Unset | None = _UNSET,
     ) -> ExternalArmProfile:
         """
         Create an external arm profile.
@@ -226,17 +278,26 @@ class ExternalArmProfilesEndpoint:
             deactivation_delay: Delay in seconds from 0 to 3600.
             schedule: Weekly schedule passed through without local structure checks.
             alarm_ids: Non-empty alarm IDs included in the profile.
-            pin_code: Write-only PIN of 4 to 6 digits, or null.
+            pin_code: Deprecated since Protect 7.4.112; use ``pin_codes``.
+                Write-only PIN of 4 to 6 digits, or null. Protect stores it as one
+                PIN titled "PIN 1". Cannot be sent with ``pin_codes``.
+            pin_codes: Write-only list of at most 50 PINs (Protect 7.4.112+), or
+                null. Each item has a ``title`` of 1 to 100 characters, unique
+                ignoring case, and a ``code`` of 4 digits, unique in the profile.
+                Any of these PINs arms and disarms the profile. Cannot be sent with
+                ``pin_code``.
 
         Returns:
             The created external arm profile.
 
         Raises:
-            ValueError: If a supplied field fails local validation.
+            ValueError: If a supplied field fails local validation, or both
+                ``pin_code`` and ``pin_codes`` are supplied. No request is sent.
             UniFiResponseError: If the console accepted the request but the
                 response holds no valid profile. The profile may have been created.
 
         """
+        _reject_both_pin_fields(pin_code, pin_codes)
         body = _payload(
             title=_validate_title(title),
             activation_delay=_delay_field(activation_delay, "activation_delay", allow_none=False),
@@ -246,6 +307,7 @@ class ExternalArmProfilesEndpoint:
             schedule=_field(schedule, _validate_schedule, allow_none=False),
             alarm_ids=_field(alarm_ids, _validate_alarm_ids, allow_none=False),
             pin_code=_pin_field(pin_code),
+            pin_codes=_pin_codes_field(pin_codes),
         )
         path = self._client.build_api_path("/external/arm-profiles", site_id)
         response = await self._client._post(path, json_data=body, log_body=False)
@@ -262,6 +324,7 @@ class ExternalArmProfilesEndpoint:
         schedule: Mapping[str, Any] | _Unset | None = _UNSET,
         alarm_ids: list[str] | _Unset | None = _UNSET,
         pin_code: str | _Unset | None = _UNSET,
+        pin_codes: Sequence[ExternalArmProfilePinCode] | _Unset | None = _UNSET,
     ) -> ExternalArmProfile:
         """
         Partially update an external arm profile.
@@ -278,19 +341,29 @@ class ExternalArmProfilesEndpoint:
             deactivation_delay: New delay in seconds, or null to clear it.
             schedule: New schedule, or null to clear it.
             alarm_ids: New alarm IDs, or null to clear them.
-            pin_code: New PIN of 4 to 6 digits, or null to clear it.
+            pin_code: Deprecated since Protect 7.4.112; use ``pin_codes``. New
+                PIN of 4 to 6 digits, or null to clear it. Protect rejects it as a
+                conflict when the profile has more than one PIN. Cannot be sent
+                with ``pin_codes``.
+            pin_codes: Replaces every PIN of the profile, in order (Protect
+                7.4.112+). Null or an empty list clears them. Each item has a
+                ``title`` of 1 to 100 characters, unique ignoring case, and a
+                ``code`` of 4 digits, unique in the profile. Cannot be sent with
+                ``pin_code``.
 
         Returns:
             The updated external arm profile: from the ``PATCH`` response when it
             holds a valid profile, otherwise from a follow-up ``get()``.
 
         Raises:
-            ValueError: If no field is supplied, or a supplied field fails local
+            ValueError: If no field is supplied, both ``pin_code`` and
+                ``pin_codes`` are supplied, or a supplied field fails local
                 validation. No request is sent.
             UniFiNotFoundError: If the follow-up ``get()`` finds no profile.
             UniFiResponseError: If the follow-up ``get()`` response fails validation.
 
         """
+        _reject_both_pin_fields(pin_code, pin_codes)
         body = _payload(
             title=_title_field(title),
             activation_delay=_delay_field(activation_delay, "activation_delay", allow_none=True),
@@ -300,6 +373,7 @@ class ExternalArmProfilesEndpoint:
             schedule=_field(schedule, _validate_schedule, allow_none=True),
             alarm_ids=_field(alarm_ids, _validate_alarm_ids, allow_none=True),
             pin_code=_pin_field(pin_code),
+            pin_codes=_pin_codes_field(pin_codes),
         )
         if not body:
             raise ValueError("update requires at least one field")
