@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-03
+
 ### Added
 
 - `ExternalArmProfilesEndpoint.create()` and `update()` accept `pin_codes`, a list of at most 50 PINs (Protect 7.4.112). Each item is an `ExternalArmProfilePinCode` with a `title` of 1 to 100 characters and a `code` of 4 digits. Titles must be unique, ignoring case, and codes must be unique. On `update()`, the list replaces every PIN of the profile, and `None` or `[]` clears them. A malformed list, or `pin_code` and `pin_codes` together, raises `ValueError` before a request. The error never quotes a PIN (#104).
