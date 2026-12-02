@@ -31,6 +31,13 @@ class _ValidationOptions(TypedDict, total=False):
     by_name: bool | None
 
 
+class ExternalArmProfilePinCode(TypedDict):
+    """One titled PIN of an external arm profile, as sent in ``pin_codes`` (7.4.112+)."""
+
+    title: str
+    code: str
+
+
 class ExternalArmProfileState(StrEnum):
     """Arm state reported by the external alarm manager."""
 
@@ -97,8 +104,11 @@ class ExternalArmProfile(BaseModel):
     before validation, assignment and ``model_copy()`` drop them, and the
     serializer and ``__repr_args__`` filter them again, so no ``repr``, string
     form or dump can disclose one. Validation errors are re-raised without the
-    rejected input for the same reason. ``pin_code`` stays write-only, as an
-    endpoint parameter.
+    rejected input for the same reason. ``pin_code`` and ``pin_codes`` stay
+    write-only, as endpoint parameters.
+
+    ``arms_without_pin`` and ``skips_pin_lockout`` are reported by Protect
+    7.4.112 and later; older consoles leave them ``None``.
     """
 
     id: str
@@ -115,6 +125,8 @@ class ExternalArmProfile(BaseModel):
     active_breach_id: int | float | None = None
     alarm_ids: list[str] | None = None
     has_pin: bool | None = None
+    arms_without_pin: bool | None = None
+    skips_pin_lockout: bool | None = None
     schedule: dict[str, Any] | None = None
 
     model_config = {"populate_by_name": True, "extra": "allow"}

@@ -4763,7 +4763,44 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Deprecated: use `pin_codes`. Becomes a single PIN titled \"PIN 1\". Cannot be sent with `pin_codes`."
+          },
+          "pin_codes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "title",
+                    "code"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "\\S",
+                      "description": "Unique within the profile, ignoring case."
+                    },
+                    "code": {
+                      "type": "string",
+                      "minLength": 4,
+                      "maxLength": 4,
+                      "pattern": "^\\d{4}$",
+                      "description": "Unique within the profile."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these PINs arms and disarms the profile. Cannot be sent with `pin_code`."
           }
         },
         "additionalProperties": false,
@@ -5601,7 +5638,43 @@
                 "type": "null"
               }
             ],
-            "description": "Omit to retain the existing PIN; use null to clear it."
+            "description": "Deprecated: use `pin_codes`. Sets or clears the PIN of a profile with at most one PIN; a profile with more is a conflict. Omit to retain the existing PIN; use null to clear it. Cannot be sent with `pin_codes`."
+          },
+          "pin_codes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "title",
+                    "code"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "\\S",
+                      "description": "Unique within the profile, ignoring case."
+                    },
+                    "code": {
+                      "type": "string",
+                      "minLength": 4,
+                      "maxLength": 4,
+                      "pattern": "^\\d{4}$",
+                      "description": "Unique within the profile."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces every PIN of the profile, in order. Omit to retain the existing PINs; use null or an empty array to clear them. Cannot be sent with `pin_code`."
           }
         },
         "additionalProperties": false,
@@ -6200,6 +6273,12 @@
             "type": "number"
           },
           "has_pin": {
+            "type": "boolean"
+          },
+          "arms_without_pin": {
+            "type": "boolean"
+          },
+          "skips_pin_lockout": {
             "type": "boolean"
           },
           "activation_delay": {
@@ -9249,11 +9328,49 @@
             "minimum": 0,
             "maximum": 100,
             "description": "Keypress beep volume, 0-100%."
+          },
+          "armIndicatorEnabled": {
+            "type": "boolean",
+            "description": "Whether the Arm key blinks while its arm profile is armed."
+          },
+          "armIndicatorInterval": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "Seconds between blinks of the Arm key, 1-60."
+          },
+          "armIndicatorBrightness": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Brightness of the Arm key blink, 1-100%."
+          },
+          "nightIndicatorEnabled": {
+            "type": "boolean",
+            "description": "Whether the Night key blinks while its arm profile is armed."
+          },
+          "nightIndicatorInterval": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60,
+            "description": "Seconds between blinks of the Night key, 1-60."
+          },
+          "nightIndicatorBrightness": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Brightness of the Night key blink, 1-100%."
           }
         },
         "required": [
           "beepEnabled",
-          "beepVolume"
+          "beepVolume",
+          "armIndicatorEnabled",
+          "armIndicatorInterval",
+          "armIndicatorBrightness",
+          "nightIndicatorEnabled",
+          "nightIndicatorInterval",
+          "nightIndicatorBrightness"
         ],
         "description": "On-device keypad feedback settings. Only meaningful when featureFlags.hasKeypad.",
         "title": "fobKeypadSettings"
@@ -17740,6 +17857,12 @@
           },
           "has_pin": {
             "type": "boolean"
+          },
+          "arms_without_pin": {
+            "type": "boolean"
+          },
+          "skips_pin_lockout": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -18045,6 +18168,12 @@
             ]
           },
           "has_pin": {
+            "type": "boolean"
+          },
+          "arms_without_pin": {
+            "type": "boolean"
+          },
+          "skips_pin_lockout": {
             "type": "boolean"
           }
         },

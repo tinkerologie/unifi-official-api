@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ExternalArmProfilesEndpoint.create()` and `update()` accept `pin_codes`, a list of at most 50 PINs (Protect 7.4.112). Each item is an `ExternalArmProfilePinCode` with a `title` of 1 to 100 characters and a `code` of 4 digits. Titles must be unique, ignoring case, and codes must be unique. On `update()`, the list replaces every PIN of the profile, and `None` or `[]` clears them. A malformed list, or `pin_code` and `pin_codes` together, raises `ValueError` before a request. The error never quotes a PIN (#104).
+- `ExternalArmProfile.arms_without_pin` and `skips_pin_lockout` (Protect 7.4.112). Older consoles leave them `None` (#104).
+- `FobKeypadSettings` reads the Arm and Night key indicator settings (Protect 7.4.112): `arm_indicator_enabled`, `arm_indicator_interval`, `arm_indicator_brightness`, `night_indicator_enabled`, `night_indicator_interval` and `night_indicator_brightness`. The fields are optional and have no range checks, so an out-of-range value does not cause the fob to be dropped (#104).
+
+### Changed
+
+- Set `PROTECT_SPEC_VERSION` to `7.4.114` and replace the vendored Protect OpenAPI fixture. The 7.4.114 document is byte-identical to 7.4.112, which added the PIN and keypad fields above. It adds no operations and removes none (#104).
+
+### Deprecated
+
+- The `pin_code` parameter of `ExternalArmProfilesEndpoint.create()` and `update()`. Protect 7.4.112 deprecates `pin_code` in favour of `pin_codes`. The parameter still works. Per the spec, Protect stores it as one PIN titled "PIN 1", and `update()` with `pin_code` fails with a conflict when the profile has more than one PIN. The library does not issue a `DeprecationWarning` (#104).
+
+### Notes
+
+- The 7.4.112 changes were checked against the published OpenAPI document only. They were not verified on a live console, because writing PINs changes a live security system (#104).
+
 ## [3.3.1] - 2026-11-30
 
 ### Added

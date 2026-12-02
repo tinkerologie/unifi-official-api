@@ -312,6 +312,8 @@ _FULL_PROFILE: dict[str, Any] = {
     "active_breach_id": 12,
     "alarm_ids": ["alarm-1", "alarm-2"],
     "has_pin": True,
+    "arms_without_pin": False,
+    "skips_pin_lockout": True,
     "schedule": {"mon": {"type": "all_day"}},
 }
 
@@ -334,6 +336,8 @@ class TestExternalArmProfileModel:
         assert profile.alarm_ids == ["alarm-1", "alarm-2"]
         assert profile.has_pin is True
         assert profile.schedule == {"mon": {"type": "all_day"}}
+        assert profile.arms_without_pin is False
+        assert profile.skips_pin_lockout is True
         assert profile.model_dump(by_alias=True) == _FULL_PROFILE
 
     def test_minimal_payload(self) -> None:

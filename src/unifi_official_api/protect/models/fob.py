@@ -14,11 +14,28 @@ class FobKeypadSettings(BaseModel):
 
     Read-only in the public API: ``PATCH /v1/fobs/{id}`` accepts ``name`` only.
     Fields are optional and unconstrained so an out-of-range value cannot make
-    the endpoint drop the fob.
+    the endpoint drop the fob. The Arm and Night key indicator fields are
+    reported by Protect 7.4.112 and later; older consoles leave them ``None``.
     """
 
     beep_enabled: bool | None = Field(default=None, alias="beepEnabled")
     beep_volume: int | None = Field(default=None, alias="beepVolume")  # 0-100
+    # Whether the Arm key blinks while its arm profile is armed.
+    arm_indicator_enabled: bool | None = Field(default=None, alias="armIndicatorEnabled")
+    arm_indicator_interval: int | None = Field(
+        default=None, alias="armIndicatorInterval"
+    )  # seconds, 1-60
+    arm_indicator_brightness: int | None = Field(
+        default=None, alias="armIndicatorBrightness"
+    )  # 1-100
+    # Whether the Night key blinks while its arm profile is armed.
+    night_indicator_enabled: bool | None = Field(default=None, alias="nightIndicatorEnabled")
+    night_indicator_interval: int | None = Field(
+        default=None, alias="nightIndicatorInterval"
+    )  # seconds, 1-60
+    night_indicator_brightness: int | None = Field(
+        default=None, alias="nightIndicatorBrightness"
+    )  # 1-100
 
     model_config = {"populate_by_name": True, "extra": "allow"}
 
