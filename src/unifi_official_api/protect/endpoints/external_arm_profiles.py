@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from ...validation import created_record, require_record, written_record
@@ -263,7 +263,10 @@ class ExternalArmProfilesEndpoint:
         schedule: Mapping[str, Any] | _Unset | None = _UNSET,
         alarm_ids: list[str] | _Unset | None = _UNSET,
         pin_code: str | _Unset | None = _UNSET,
-        pin_codes: Sequence[ExternalArmProfilePinCode] | _Unset | None = _UNSET,
+        pin_codes: list[ExternalArmProfilePinCode]
+        | tuple[ExternalArmProfilePinCode, ...]
+        | _Unset
+        | None = _UNSET,
     ) -> ExternalArmProfile:
         """
         Create an external arm profile.
@@ -324,7 +327,10 @@ class ExternalArmProfilesEndpoint:
         schedule: Mapping[str, Any] | _Unset | None = _UNSET,
         alarm_ids: list[str] | _Unset | None = _UNSET,
         pin_code: str | _Unset | None = _UNSET,
-        pin_codes: Sequence[ExternalArmProfilePinCode] | _Unset | None = _UNSET,
+        pin_codes: list[ExternalArmProfilePinCode]
+        | tuple[ExternalArmProfilePinCode, ...]
+        | _Unset
+        | None = _UNSET,
     ) -> ExternalArmProfile:
         """
         Partially update an external arm profile.

@@ -15,11 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Pin `PROTECT_SPEC_VERSION` to `7.4.114` and replace the vendored Protect OpenAPI fixture. The 7.4.114 document is byte-identical to 7.4.112, which added the PIN and keypad fields above. It adds no operations and removes none (#104).
+- Set `PROTECT_SPEC_VERSION` to `7.4.114` and replace the vendored Protect OpenAPI fixture. The 7.4.114 document is byte-identical to 7.4.112, which added the PIN and keypad fields above. It adds no operations and removes none (#104).
 
 ### Deprecated
 
-- The `pin_code` parameter of `ExternalArmProfilesEndpoint.create()` and `update()`. Protect 7.4.112 deprecates `pin_code` in favour of `pin_codes`. It still works: Protect stores it as one PIN titled "PIN 1", and `update()` with `pin_code` fails with a conflict when the profile has more than one PIN (#104).
+- The `pin_code` parameter of `ExternalArmProfilesEndpoint.create()` and `update()`. Protect 7.4.112 deprecates `pin_code` in favour of `pin_codes`. The parameter still works. Per the spec, Protect stores it as one PIN titled "PIN 1", and `update()` with `pin_code` fails with a conflict when the profile has more than one PIN. The library does not issue a `DeprecationWarning` (#104).
+
+### Notes
+
+- The 7.4.112 changes were checked against the published OpenAPI document only. They were not verified on a live console, because writing PINs changes a live security system (#104).
 
 ## [3.3.1] - 2026-11-30
 
