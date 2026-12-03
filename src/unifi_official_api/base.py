@@ -237,6 +237,8 @@ class BaseUniFiClient(ABC):
     # (max requests, window seconds) the server enforces, or None if the
     # API is not rate limited. Subclasses set this; see `_throttle`.
     RATE_LIMIT: ClassVar[tuple[int, float] | None] = None
+    # Follow HTTP 3xx redirects by default; proxy clients like Drive disable this.
+    ALLOW_REDIRECTS: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -337,6 +339,16 @@ class BaseUniFiClient(ABC):
         verifies differently passes its setting on every request.
         """
         return None
+
+    def _request_options(self) -> dict[str, Any]:
+        """Build per-request aiohttp keyword options."""
+        options: dict[str, Any] = {}
+        ssl = self._ssl_for_request()
+        if ssl is not None:
+            options["ssl"] = ssl
+        if not self.ALLOW_REDIRECTS:
+            options["allow_redirects"] = False
+        return options
 
     def _get_headers(self) -> dict[str, str]:
         """
@@ -518,10 +530,7 @@ class BaseUniFiClient(ABC):
             url,
         )
 
-        request_options: dict[str, Any] = {}
-        ssl = self._ssl_for_request()
-        if ssl is not None:
-            request_options["ssl"] = ssl
+        request_options = self._request_options()
 
         try:
             request_body: dict[str, Any] = (
@@ -888,10 +897,7 @@ class BaseUniFiClient(ABC):
             url,
         )
 
-        request_options: dict[str, Any] = {}
-        ssl = self._ssl_for_request()
-        if ssl is not None:
-            request_options["ssl"] = ssl
+        request_options = self._request_options()
 
         try:
             async with session.get(

@@ -20,6 +20,20 @@ from .auth import AccessTokenAuth, ApiKeyAuth, ApiKeyType, LocalAuth
 from .base import RequestBudget
 from .carrier_fabric import UniFiCarrierFabricClient
 from .const import ConnectionType
+from .drive import (
+    DriveBaseModel,
+    DriveCacheSlot,
+    DriveDeviceInfo,
+    DriveFanControl,
+    DriveNetworkIO,
+    DrivePhysicalDisk,
+    DriveStorageInfo,
+    DriveStoragePool,
+    DriveSystemInfo,
+    StorageEndpoint,
+    SystemEndpoint,
+    UniFiDriveClient,
+)
 from .exceptions import (
     UniFiAuthenticationError,
     UniFiConnectionError,
@@ -51,6 +65,7 @@ __all__ = [
     # Clients
     "UniFiAccessClient",
     "UniFiCarrierFabricClient",
+    "UniFiDriveClient",
     "UniFiInnerSpaceClient",
     "UniFiMobilityClient",
     "UniFiNetworkClient",
@@ -58,6 +73,18 @@ __all__ = [
     "UniFiSiteManagerClient",
     # Connection types
     "ConnectionType",
+    # Drive
+    "DriveBaseModel",
+    "DriveCacheSlot",
+    "DriveDeviceInfo",
+    "DriveFanControl",
+    "DriveNetworkIO",
+    "DrivePhysicalDisk",
+    "DriveStorageInfo",
+    "DriveStoragePool",
+    "DriveSystemInfo",
+    "StorageEndpoint",
+    "SystemEndpoint",
     # Exceptions
     "UniFiAuthenticationError",
     "UniFiConnectionError",

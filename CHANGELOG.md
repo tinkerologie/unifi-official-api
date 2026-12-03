@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-03
+
+### Added
+
+- `UniFiDriveClient` (exported as `unifi_official_api.UniFiDriveClient` and `unifi_official_api.drive.UniFiDriveClient`) for read-only local UniFi Drive monitoring using device `X-API-Key` authentication and an injected `aiohttp.ClientSession` (#106, #107, #109).
+- UniFi Drive endpoints and defensive Pydantic v2 models (`DriveBaseModel`, `DriveSystemInfo`, `DriveDeviceInfo`, `DriveNetworkIO`, `DriveFanControl`, and storage pool/disk/SMART models) covering `GET /api/system`, `GET /proxy/drive/api/v2/storage`, `GET /proxy/drive/api/v2/systems/device-info`, `GET /proxy/drive/api/v2/systems/network-io`, and `GET /proxy/drive/api/v2/systems/fan-control` (#106, #107, #108, #109).
+- UniFi OS reverse-proxy transport handling with `allow_redirects=False` that classifies `3xx` UI redirects and `2xx` HTML boot/update pages as retryable `UniFiConnectionError` while reserving `UniFiAuthenticationError` for `401`/`403` refusals (#106, #107).
+
+### Notes
+
+- The v1 UniFi Drive endpoints and models were verified against sanitized fixtures rather than live UNAS hardware (#106).
+
 ## [3.4.0] - 2026-12-03
 
 ### Added

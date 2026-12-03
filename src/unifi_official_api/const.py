@@ -109,6 +109,10 @@ PROTECT_INTEGRATION_PATH: Final[str] = "/proxy/protect/integration/v1"
 # InnerSpace Integration API path prefix (used for both local and remote)
 INNERSPACE_INTEGRATION_PATH: Final[str] = "/proxy/innerspace/integration/v1"
 
+# UniFi Drive local proxy API path prefix and system identity path
+DRIVE_API_PATH: Final[str] = "/proxy/drive/api/v2"
+DRIVE_SYSTEM_PATH: Final[str] = "/api/system"
+
 # Carrier Fabric API path prefix
 CARRIER_FABRIC_PATH: Final[str] = "/v1/carrier"
 
@@ -171,6 +175,8 @@ __all__ = [
     "DEFAULT_CONNECT_TIMEOUT",
     "DEFAULT_RATE_LIMIT_RETRY_AFTER",
     "DEFAULT_TIMEOUT",
+    "DRIVE_API_PATH",
+    "DRIVE_SYSTEM_PATH",
     "ENDPOINT_NAT_RULES",
     "ENDPOINT_NETWORKCONF",
     "ENDPOINT_PORT_FORWARD",
