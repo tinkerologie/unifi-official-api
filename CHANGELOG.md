@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-03
+
 ### Added
 
 - `UniFiDriveClient` (exported as `unifi_official_api.UniFiDriveClient` and `unifi_official_api.drive.UniFiDriveClient`) for read-only local UniFi Drive monitoring using device `X-API-Key` authentication and an injected `aiohttp.ClientSession` (#106, #107, #109).
