@@ -21,10 +21,15 @@ from .base import RequestBudget
 from .carrier_fabric import UniFiCarrierFabricClient
 from .const import ConnectionType
 from .drive import (
+    DriveBaseModel,
     DriveCacheSlot,
+    DriveDeviceInfo,
+    DriveFanControl,
+    DriveNetworkIO,
     DrivePhysicalDisk,
     DriveStorageInfo,
     DriveStoragePool,
+    DriveSystemInfo,
     StorageEndpoint,
     UniFiDriveClient,
 )
@@ -68,10 +73,15 @@ __all__ = [
     # Connection types
     "ConnectionType",
     # Drive
+    "DriveBaseModel",
     "DriveCacheSlot",
+    "DriveDeviceInfo",
+    "DriveFanControl",
+    "DriveNetworkIO",
     "DrivePhysicalDisk",
     "DriveStorageInfo",
     "DriveStoragePool",
+    "DriveSystemInfo",
     "StorageEndpoint",
     # Exceptions
     "UniFiAuthenticationError",

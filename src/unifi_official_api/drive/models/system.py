@@ -1,4 +1,4 @@
-"""System identity model for UniFi Drive API."""
+"""System identity and telemetry models for UniFi Drive API."""
 
 from __future__ import annotations
 
@@ -6,12 +6,68 @@ import re
 from collections.abc import Mapping
 from typing import Any, Final
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 
 from .base import DriveBaseModel
 
 _MAC_SEPARATOR_RE: Final[re.Pattern[str]] = re.compile(r"[:\-.\s]+")
 _HEX_12_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{12}")
+
+_FAN_PROFILES_KEYS: Final[tuple[str, ...]] = (
+    "availableProfiles",
+    "available_profiles",
+    "profiles",
+    "modes",
+)
+
+_DEVICE_INFO_NESTED_FIELDS: Final[
+    tuple[tuple[tuple[str, ...], str, tuple[str, ...], tuple[str, ...]], ...]
+] = (
+    (
+        ("cpu",),
+        "cpuUsage",
+        ("cpuUsage", "cpu_usage", "cpuPercent", "cpuUtilization"),
+        ("usage", "percent", "utilization", "cpuUsage", "cpuPercent", "cpuUtilization"),
+    ),
+    (
+        ("cpu",),
+        "cpuTemperature",
+        ("cpuTemperature", "cpu_temperature", "cpuTemp"),
+        ("temperature", "temp", "cpuTemperature", "cpuTemp"),
+    ),
+    (
+        ("memory",),
+        "memoryUsage",
+        ("memoryUsage", "memory_usage", "memoryPercent"),
+        ("usage", "percent", "usagePercent", "memoryUsage", "memoryPercent"),
+    ),
+    (
+        ("memory",),
+        "memoryTotalBytes",
+        ("memoryTotalBytes", "memory_total_bytes", "totalMemoryBytes", "totalMemory"),
+        ("totalBytes", "total", "memoryTotalBytes", "totalMemoryBytes", "totalMemory"),
+    ),
+    (
+        ("memory",),
+        "memoryUsedBytes",
+        ("memoryUsedBytes", "memory_used_bytes", "usedMemoryBytes", "usedMemory"),
+        ("usedBytes", "used", "memoryUsedBytes", "usedMemoryBytes", "usedMemory"),
+    ),
+    (
+        ("nic", "network"),
+        "nicLinkSpeed",
+        ("nicLinkSpeed", "nic_link_speed", "linkSpeed", "nicSpeedMbps"),
+        ("linkSpeed", "link_speed", "speed", "nicLinkSpeed", "nicSpeedMbps"),
+    ),
+)
+
+
+def _first_non_none(mapping: Mapping[str, Any], keys: tuple[str, ...]) -> Any:
+    """Return the first non-None value found for ``keys`` in ``mapping``."""
+    for key in keys:
+        if (value := mapping.get(key)) is not None:
+            return value
+    return None
 
 
 class DriveSystemInfo(DriveBaseModel):
@@ -52,4 +108,156 @@ class DriveSystemInfo(DriveBaseModel):
         return stripped.lower()
 
 
-__all__ = ["DriveSystemInfo"]
+class DriveDeviceInfo(DriveBaseModel):
+    """Hardware telemetry returned by ``GET /proxy/drive/api/v2/systems/device-info``."""
+
+    cpu_usage: float | None = Field(
+        default=None,
+        validation_alias=AliasChoices("cpuUsage", "cpu_usage", "cpuPercent", "cpuUtilization"),
+    )
+    cpu_temperature: float | None = Field(
+        default=None,
+        validation_alias=AliasChoices("cpuTemperature", "cpu_temperature", "cpuTemp"),
+    )
+    memory_usage: float | None = Field(
+        default=None,
+        validation_alias=AliasChoices("memoryUsage", "memory_usage", "memoryPercent"),
+    )
+    memory_total_bytes: int | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "memoryTotalBytes",
+            "memory_total_bytes",
+            "totalMemoryBytes",
+            "totalMemory",
+        ),
+    )
+    memory_used_bytes: int | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "memoryUsedBytes",
+            "memory_used_bytes",
+            "usedMemoryBytes",
+            "usedMemory",
+        ),
+    )
+    model: str | None = None
+    name: str | None = None
+    firmware_version: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "firmwareVersion",
+            "firmware_version",
+            "unifiOsVersion",
+            "osVersion",
+            "version",
+        ),
+    )
+    drive_version: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("driveVersion", "drive_version", "appVersion"),
+    )
+    nic_link_speed: int | float | str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "nicLinkSpeed",
+            "nic_link_speed",
+            "linkSpeed",
+            "nicSpeedMbps",
+        ),
+    )
+    uptime_seconds: int | float | None = Field(
+        default=None,
+        validation_alias=AliasChoices("uptimeSeconds", "uptime_seconds", "uptime"),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _flatten_nested_sections(cls, data: Any) -> Any:
+        """Flatten nested ``cpu``, ``memory``, and ``nic``/``network`` dicts when absent."""
+        if not isinstance(data, Mapping):
+            return data
+        copied: dict[str, Any] | None = None
+        for section_keys, target_key, top_keys, nested_keys in _DEVICE_INFO_NESTED_FIELDS:
+            if _first_non_none(data, top_keys) is not None:
+                continue
+            for section_key in section_keys:
+                section = data.get(section_key)
+                if isinstance(section, Mapping):
+                    value = _first_non_none(section, nested_keys)
+                    if value is not None:
+                        if copied is None:
+                            copied = dict(data)
+                        copied[target_key] = value
+                        break
+        return copied if copied is not None else data
+
+
+class DriveNetworkIO(DriveBaseModel):
+    """Network throughput returned by ``GET /proxy/drive/api/v2/systems/network-io``."""
+
+    rx_bytes_per_sec: float | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "rxBytesPerSec",
+            "rx_bytes_per_sec",
+            "rxRate",
+            "rx",
+            "rxBytes",
+        ),
+    )
+    tx_bytes_per_sec: float | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "txBytesPerSec",
+            "tx_bytes_per_sec",
+            "txRate",
+            "tx",
+            "txBytes",
+        ),
+    )
+    timestamp: str | int | float | None = None
+
+
+class DriveFanControl(DriveBaseModel):
+    """Fan profile state returned by ``GET /proxy/drive/api/v2/systems/fan-control``."""
+
+    active_profile: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("activeProfile", "active_profile", "profile", "mode"),
+    )
+    available_profiles: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices(
+            "availableProfiles",
+            "available_profiles",
+            "profiles",
+            "modes",
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_null_profiles(cls, data: Any) -> Any:
+        """Coerce explicit ``None`` for available fan profile lists to ``[]``."""
+        if not isinstance(data, Mapping):
+            return data
+        if not any(key in data and data[key] is None for key in _FAN_PROFILES_KEYS):
+            return data
+        copied = dict(data)
+        has_non_none = any(copied.get(key) is not None for key in _FAN_PROFILES_KEYS)
+        for key in _FAN_PROFILES_KEYS:
+            if key in copied and copied[key] is None:
+                if has_non_none:
+                    del copied[key]
+                else:
+                    copied[key] = []
+        return copied
+
+
+__all__ = [
+    "DriveDeviceInfo",
+    "DriveFanControl",
+    "DriveNetworkIO",
+    "DriveSystemInfo",
+]

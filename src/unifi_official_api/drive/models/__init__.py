@@ -9,11 +9,19 @@ from .storage import (
     DriveStorageInfo,
     DriveStoragePool,
 )
-from .system import DriveSystemInfo
+from .system import (
+    DriveDeviceInfo,
+    DriveFanControl,
+    DriveNetworkIO,
+    DriveSystemInfo,
+)
 
 __all__ = [
     "DriveBaseModel",
     "DriveCacheSlot",
+    "DriveDeviceInfo",
+    "DriveFanControl",
+    "DriveNetworkIO",
     "DrivePhysicalDisk",
     "DriveStorageInfo",
     "DriveStoragePool",

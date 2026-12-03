@@ -15,7 +15,13 @@ from unifi_official_api.const import (
     HEADER_CONTENT_TYPE,
 )
 from unifi_official_api.drive.endpoints import StorageEndpoint, SystemEndpoint
-from unifi_official_api.drive.models import DriveStorageInfo, DriveSystemInfo
+from unifi_official_api.drive.models import (
+    DriveDeviceInfo,
+    DriveFanControl,
+    DriveNetworkIO,
+    DriveStorageInfo,
+    DriveSystemInfo,
+)
 from unifi_official_api.exceptions import UniFiConnectionError, UniFiError
 
 if TYPE_CHECKING:
@@ -141,6 +147,18 @@ class UniFiDriveClient(BaseUniFiClient):
     async def get_system_info(self) -> DriveSystemInfo:
         """Retrieve console system identity from ``GET /api/system``."""
         return await self.system.get_info()
+
+    async def get_device_info(self) -> DriveDeviceInfo:
+        """Retrieve hardware telemetry from ``GET /proxy/drive/api/v2/systems/device-info``."""
+        return await self.system.get_device_info()
+
+    async def get_network_io(self) -> DriveNetworkIO:
+        """Retrieve network throughput from ``GET /proxy/drive/api/v2/systems/network-io``."""
+        return await self.system.get_network_io()
+
+    async def get_fan_control(self) -> DriveFanControl:
+        """Retrieve fan profile state from ``GET /proxy/drive/api/v2/systems/fan-control``."""
+        return await self.system.get_fan_control()
 
     async def validate_connection(self) -> bool:
         """Return True if the UniFi Drive console responds with valid system info."""

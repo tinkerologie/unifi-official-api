@@ -7,6 +7,9 @@ from .endpoints import StorageEndpoint, SystemEndpoint
 from .models import (
     DriveBaseModel,
     DriveCacheSlot,
+    DriveDeviceInfo,
+    DriveFanControl,
+    DriveNetworkIO,
     DrivePhysicalDisk,
     DriveStorageInfo,
     DriveStoragePool,
@@ -16,6 +19,9 @@ from .models import (
 __all__ = [
     "DriveBaseModel",
     "DriveCacheSlot",
+    "DriveDeviceInfo",
+    "DriveFanControl",
+    "DriveNetworkIO",
     "DrivePhysicalDisk",
     "DriveStorageInfo",
     "DriveStoragePool",
