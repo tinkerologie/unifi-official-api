@@ -17,6 +17,8 @@ from unifi_official_api import (
     DriveFanControl,
     DriveNetworkIO,
     DriveSystemInfo,
+    StorageEndpoint,
+    SystemEndpoint,
     UniFiAuthenticationError,
     UniFiConnectionError,
     UniFiDriveClient,
@@ -38,7 +40,10 @@ from unifi_official_api.drive import (
     DriveSystemInfo as DrivePkgSystemInfo,
 )
 from unifi_official_api.drive import (
-    SystemEndpoint,
+    StorageEndpoint as DrivePkgStorageEndpoint,
+)
+from unifi_official_api.drive import (
+    SystemEndpoint as DrivePkgSystemEndpoint,
 )
 from unifi_official_api.drive import (
     UniFiDriveClient as DrivePkgClient,
@@ -58,13 +63,16 @@ def test_top_level_and_drive_exports_and_autospec() -> None:
     assert DriveDeviceInfo is DrivePkgDeviceInfo
     assert DriveNetworkIO is DrivePkgNetworkIO
     assert DriveFanControl is DrivePkgFanControl
-    assert SystemEndpoint is not None
+    assert StorageEndpoint is DrivePkgStorageEndpoint
+    assert SystemEndpoint is DrivePkgSystemEndpoint
 
     for model_cls in (DriveSystemInfo, DriveDeviceInfo, DriveNetworkIO, DriveFanControl):
         assert issubclass(model_cls, DriveBaseModel)
 
     for symbol in (
         "UniFiDriveClient",
+        "StorageEndpoint",
+        "SystemEndpoint",
         "DriveBaseModel",
         "DriveSystemInfo",
         "DriveDeviceInfo",
@@ -100,12 +108,12 @@ async def test_get_device_info_flat_payload_and_extra_fields() -> None:
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
             mocked.get(DEVICE_INFO_URL, status=200, payload=payload)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=BASE_URL,
                 session=session,
-            )
-            info = await client.get_device_info()
+            ) as client:
+                info = await client.get_device_info()
 
     assert info.cpu_usage == 18.5
     assert info.cpu_temperature == 47.2
@@ -145,38 +153,37 @@ async def test_get_device_info_nested_shapes_and_zero_preservation() -> None:
             mocked.get(DEVICE_INFO_URL, status=200, payload=nested_payload)
             mocked.get(DEVICE_INFO_URL, status=200, payload={"data": top_wins_payload})
             mocked.get(DEVICE_INFO_URL, status=200, payload={})
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=BASE_URL,
                 session=session,
-            )
+            ) as client:
+                nested = await client.system.get_device_info()
+                assert nested_payload == original_snapshot
+                assert nested.cpu_usage == 0.0
+                assert nested.cpu_temperature == 39.5
+                assert nested.memory_usage == 0.0
+                assert nested.memory_total_bytes == 8589934592
+                assert nested.memory_used_bytes == 0
+                assert nested.nic_link_speed == "10GbE"
+                assert nested.firmware_version == "4.1.9"
+                assert nested.drive_version == "1.17.0"
+                assert nested.uptime_seconds == 0
 
-            nested = await client.system.get_device_info()
-            assert nested_payload == original_snapshot
-            assert nested.cpu_usage == 0.0
-            assert nested.cpu_temperature == 39.5
-            assert nested.memory_usage == 0.0
-            assert nested.memory_total_bytes == 8589934592
-            assert nested.memory_used_bytes == 0
-            assert nested.nic_link_speed == "10GbE"
-            assert nested.firmware_version == "4.1.9"
-            assert nested.drive_version == "1.17.0"
-            assert nested.uptime_seconds == 0
+                top_wins = await client.get_device_info()
+                assert top_wins.cpu_usage == 0.0
+                assert top_wins.cpu_temperature == 51.0
+                assert top_wins.memory_usage == 65.0
+                assert top_wins.memory_total_bytes == 4294967296
+                assert top_wins.memory_used_bytes == 2791728742
+                assert top_wins.nic_link_speed == 2500
 
-            top_wins = await client.get_device_info()
-            assert top_wins.cpu_usage == 0.0
-            assert top_wins.cpu_temperature == 51.0
-            assert top_wins.memory_usage == 65.0
-            assert top_wins.memory_total_bytes == 4294967296
-            assert top_wins.memory_used_bytes == 2791728742
-            assert top_wins.nic_link_speed == 2500
-
-            sparse = await client.get_device_info()
-            assert sparse.cpu_usage is None
-            assert sparse.cpu_temperature is None
-            assert sparse.memory_usage is None
-            assert sparse.nic_link_speed is None
-            assert sparse.uptime_seconds is None
+                sparse = await client.get_device_info()
+                assert sparse.cpu_usage is None
+                assert sparse.cpu_temperature is None
+                assert sparse.memory_usage is None
+                assert sparse.nic_link_speed is None
+                assert sparse.uptime_seconds is None
 
 
 async def test_get_device_info_ignores_non_mapping_nested_sections() -> None:
@@ -196,13 +203,13 @@ async def test_get_device_info_ignores_non_mapping_nested_sections() -> None:
         with aioresponses() as mocked:
             mocked.get(DEVICE_INFO_URL, status=200, payload=payload)
             mocked.get(DEVICE_INFO_URL, status=200, payload=nic_fallback_payload)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=BASE_URL,
                 session=session,
-            )
-            info = await client.get_device_info()
-            fallback = await client.get_device_info()
+            ) as client:
+                info = await client.get_device_info()
+                fallback = await client.get_device_info()
 
     assert info.model == "UNAS"
     assert info.cpu_usage is None
@@ -245,31 +252,30 @@ async def test_get_network_io_aliases_partial_and_extra_fields() -> None:
                 payload={"rx": 100, "txBytes": 200},
             )
             mocked.get(NETWORK_IO_URL, status=200, payload={})
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=BASE_URL,
                 session=session,
-            )
+            ) as client:
+                full = await client.get_network_io()
+                assert full.rx_bytes_per_sec == 1250000.5
+                assert full.tx_bytes_per_sec == 0.0
+                assert full.timestamp == "2026-12-03T01:00:00Z"
+                assert full.model_extra == {"interface": "eth0"}
 
-            full = await client.get_network_io()
-            assert full.rx_bytes_per_sec == 1250000.5
-            assert full.tx_bytes_per_sec == 0.0
-            assert full.timestamp == "2026-12-03T01:00:00Z"
-            assert full.model_extra == {"interface": "eth0"}
+                enveloped = await client.system.get_network_io()
+                assert enveloped.rx_bytes_per_sec == 512.0
+                assert enveloped.tx_bytes_per_sec == 256.0
+                assert enveloped.timestamp == 1733187600
 
-            enveloped = await client.system.get_network_io()
-            assert enveloped.rx_bytes_per_sec == 512.0
-            assert enveloped.tx_bytes_per_sec == 256.0
-            assert enveloped.timestamp == 1733187600
+                alt = await client.get_network_io()
+                assert alt.rx_bytes_per_sec == 100.0
+                assert alt.tx_bytes_per_sec == 200.0
 
-            alt = await client.get_network_io()
-            assert alt.rx_bytes_per_sec == 100.0
-            assert alt.tx_bytes_per_sec == 200.0
-
-            sparse = await client.get_network_io()
-            assert sparse.rx_bytes_per_sec is None
-            assert sparse.tx_bytes_per_sec is None
-            assert sparse.timestamp is None
+                sparse = await client.get_network_io()
+                assert sparse.rx_bytes_per_sec is None
+                assert sparse.tx_bytes_per_sec is None
+                assert sparse.timestamp is None
 
 
 async def test_get_fan_control_profiles_null_coercion_and_extras() -> None:
@@ -296,28 +302,102 @@ async def test_get_fan_control_profiles_null_coercion_and_extras() -> None:
                 payload={"mode": "cooling", "availableProfiles": None, "modes": ["cooling"]},
             )
             mocked.get(FAN_CONTROL_URL, status=200, payload={})
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=BASE_URL,
                 session=session,
+            ) as client:
+                full = await client.get_fan_control()
+                assert full.active_profile == "balanced"
+                assert full.available_profiles == ["quiet", "balanced", "cooling"]
+                assert full.model_extra == {"fanRpm": 1420}
+
+                null_profiles = await client.system.get_fan_control()
+                assert null_profiles.active_profile == "quiet"
+                assert null_profiles.available_profiles == []
+
+                fallback_modes = await client.get_fan_control()
+                assert fallback_modes.active_profile == "cooling"
+                assert fallback_modes.available_profiles == ["cooling"]
+
+                sparse = await client.get_fan_control()
+                assert sparse.active_profile is None
+                assert sparse.available_profiles == []
+
+
+async def test_telemetry_empty_string_optional_fields_coerce_cleanly() -> None:
+    """Empty and whitespace-only strings in optional non-string telemetry fields coerce cleanly."""
+    async with aiohttp.ClientSession() as session:
+        with aioresponses() as mocked:
+            mocked.get(
+                DEVICE_INFO_URL,
+                status=200,
+                payload={
+                    "cpuUsage": "",
+                    "cpuTemperature": "  ",
+                    "memoryUsage": "",
+                    "memoryTotalBytes": "",
+                    "memoryUsedBytes": " ",
+                    "nicLinkSpeed": "",
+                    "uptimeSeconds": "",
+                },
             )
+            mocked.get(
+                DEVICE_INFO_URL,
+                status=200,
+                payload={
+                    "cpu_usage": "",
+                    "cpu": {"usage": 21.5, "temperature": ""},
+                    "memory": {"usage": ""},
+                },
+            )
+            mocked.get(
+                NETWORK_IO_URL,
+                status=200,
+                payload={"rxBytesPerSec": "", "txBytesPerSec": "  ", "timestamp": ""},
+            )
+            mocked.get(
+                FAN_CONTROL_URL,
+                status=200,
+                payload={"activeProfile": "quiet", "availableProfiles": "   "},
+            )
+            mocked.get(
+                FAN_CONTROL_URL,
+                status=200,
+                payload={"activeProfile": "cooling", "availableProfiles": "", "modes": ["cooling"]},
+            )
+            async with UniFiDriveClient(
+                auth=ApiKeyAuth(api_key="test-key"),
+                base_url=BASE_URL,
+                session=session,
+            ) as client:
+                device_blank = await client.get_device_info()
+                device_nested_fallback = await client.get_device_info()
+                net_blank = await client.get_network_io()
+                fan_blank = await client.get_fan_control()
+                fan_fallback = await client.get_fan_control()
 
-            full = await client.get_fan_control()
-            assert full.active_profile == "balanced"
-            assert full.available_profiles == ["quiet", "balanced", "cooling"]
-            assert full.model_extra == {"fanRpm": 1420}
+    assert device_blank.cpu_usage is None
+    assert device_blank.cpu_temperature is None
+    assert device_blank.memory_usage is None
+    assert device_blank.memory_total_bytes is None
+    assert device_blank.memory_used_bytes is None
+    assert device_blank.nic_link_speed is None
+    assert device_blank.uptime_seconds is None
 
-            null_profiles = await client.system.get_fan_control()
-            assert null_profiles.active_profile == "quiet"
-            assert null_profiles.available_profiles == []
+    assert device_nested_fallback.cpu_usage == 21.5
+    assert device_nested_fallback.cpu_temperature is None
+    assert device_nested_fallback.memory_usage is None
 
-            fallback_modes = await client.get_fan_control()
-            assert fallback_modes.active_profile == "cooling"
-            assert fallback_modes.available_profiles == ["cooling"]
+    assert net_blank.rx_bytes_per_sec is None
+    assert net_blank.tx_bytes_per_sec is None
+    assert net_blank.timestamp is None
 
-            sparse = await client.get_fan_control()
-            assert sparse.active_profile is None
-            assert sparse.available_profiles == []
+    assert fan_blank.active_profile == "quiet"
+    assert fan_blank.available_profiles == []
+
+    assert fan_fallback.active_profile == "cooling"
+    assert fan_fallback.available_profiles == ["cooling"]
 
 
 @pytest.mark.parametrize(
@@ -350,13 +430,13 @@ async def test_telemetry_invalid_and_empty_payloads_raise_response_error(
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
             mocked.get(url, status=200, body=body, content_type="application/json")
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=BASE_URL,
                 session=session,
-            )
-            with pytest.raises(UniFiResponseError):
-                await getattr(client, method_name)()
+            ) as client:
+                with pytest.raises(UniFiResponseError):
+                    await getattr(client, method_name)()
 
 
 @pytest.mark.parametrize(
@@ -390,13 +470,13 @@ async def test_telemetry_proxy_and_http_error_paths(
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
             mocked.get(url, status=status, body=body, content_type=content_type)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key=api_key),
                 base_url=BASE_URL,
                 session=session,
-            )
-            with pytest.raises(expected_exc) as exc_info:
-                await getattr(client, method_name)()
+            ) as client:
+                with pytest.raises(expected_exc) as exc_info:
+                    await getattr(client, method_name)()
 
     assert api_key not in str(exc_info.value)
     assert api_key not in repr(exc_info.value)

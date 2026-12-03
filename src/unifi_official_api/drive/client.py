@@ -35,6 +35,17 @@ _HTML_CONTENT_TYPES: Final[frozenset[str]] = frozenset({"text/html", "applicatio
 _HTML_BODY_PREFIXES: Final[tuple[str, ...]] = ("<!doctype html", "<html")
 
 
+def _is_html_response(response: aiohttp.ClientResponse, response_text: str) -> bool:
+    """Return True when a response's content type or body prefix indicates HTML."""
+    raw_content_type = (
+        response.content_type or response.headers.get(HEADER_CONTENT_TYPE, "")
+    ).lower()
+    media_type = raw_content_type.split(";", 1)[0].strip()
+    if media_type in _HTML_CONTENT_TYPES:
+        return True
+    return response_text.lstrip().lower().startswith(_HTML_BODY_PREFIXES)
+
+
 class UniFiDriveClient(BaseUniFiClient):
     """Async client for the read-only local UniFi Drive REST API."""
 
@@ -82,7 +93,7 @@ class UniFiDriveClient(BaseUniFiClient):
         request_path: str | None = None,
         log_body: bool = True,
     ) -> dict[str, Any] | list[Any] | None:
-        """Classify UniFi OS proxy 3xx redirects and 2xx HTML pages as connection errors."""
+        """Classify UniFi OS proxy 3xx redirects and 2xx/401/403 HTML pages as connection errors."""
         status = response.status
 
         if HTTPStatus.MULTIPLE_CHOICES <= status < HTTPStatus.BAD_REQUEST:
@@ -99,30 +110,14 @@ class UniFiDriveClient(BaseUniFiClient):
             )
             raise UniFiConnectionError(msg)
 
-        if HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES:
-            raw_content_type = (
-                response.content_type or response.headers.get(HEADER_CONTENT_TYPE, "")
-            ).lower()
-            media_type = raw_content_type.split(";", 1)[0].strip()
-            if media_type in _HTML_CONTENT_TYPES:
-                await response.release()
-                _LOGGER.debug(
-                    "UniFi Drive proxy returned %s for %s %s (status %s)",
-                    media_type,
-                    response.method,
-                    response.url.path,
-                    status,
-                )
-                msg = (
-                    f"UniFi Drive proxy returned HTML response (status {status}); "
-                    "console may be booting or updating"
-                )
-                raise UniFiConnectionError(msg)
-
+        if HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES or status in (
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.FORBIDDEN,
+        ):
             response_text = await response.text()
-            if response_text.lstrip().lower().startswith(_HTML_BODY_PREFIXES):
+            if _is_html_response(response, response_text):
                 _LOGGER.debug(
-                    "UniFi Drive proxy returned HTML body for %s %s (status %s)",
+                    "UniFi Drive proxy returned HTML response for %s %s (status %s)",
                     response.method,
                     response.url.path,
                     status,

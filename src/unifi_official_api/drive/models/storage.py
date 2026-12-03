@@ -7,38 +7,40 @@ from typing import Any, Final
 
 from pydantic import AliasChoices, Field, model_validator
 
-from .base import DriveBaseModel
+from .base import (
+    BlankAsNoneDict,
+    BlankAsNoneInt,
+    BlankAsNoneIntOrStr,
+    BlankAsNoneNumber,
+    DriveBaseModel,
+    is_blank_or_none,
+)
 
-_SMART_FIELD_RULES: Final[tuple[tuple[str, tuple[str, ...], tuple[str, ...], bool], ...]] = (
+_SMART_FIELD_RULES: Final[tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]] = (
     (
         "smart_status",
         ("smart_status", "smartStatus", "smartHealth"),
         ("smart_status", "smartStatus", "smartHealth", "status", "health"),
-        True,
     ),
     (
         "temperature",
         ("temperature", "temp", "temperatureC"),
         ("temperature", "temp", "temperatureC"),
-        False,
     ),
     (
         "power_on_hours",
         ("power_on_hours", "powerOnHours", "powerOnTime"),
         ("power_on_hours", "powerOnHours", "powerOnTime"),
-        False,
     ),
     (
         "wear_level",
         ("wear_level", "wearLevel", "wearPercentage", "wear"),
         ("wear_level", "wearLevel", "wearPercentage", "wear"),
-        False,
     ),
     (
         "bad_sectors",
         ("bad_sectors", "badSectors", "reallocatedSectors", "uncorrectableSectors"),
         ("bad_sectors", "badSectors", "reallocatedSectors", "uncorrectableSectors"),
-        False,
     ),
 )
 
@@ -49,13 +51,6 @@ _COLLECTION_ALIASES: Final[tuple[tuple[str, ...], ...]] = (
 )
 
 
-def _is_missing(value: Any, *, blank_is_missing: bool) -> bool:
-    """Return True when a field value is None or an empty string (when requested)."""
-    if value is None:
-        return True
-    return blank_is_missing and isinstance(value, str) and not value.strip()
-
-
 class DriveStoragePool(DriveBaseModel):
     """Storage pool returned by ``GET /proxy/drive/api/v2/storage``."""
 
@@ -63,7 +58,7 @@ class DriveStoragePool(DriveBaseModel):
         default=None,
         validation_alias=AliasChoices("id", "poolId", "pool_id"),
     )
-    number: int | None = None
+    number: BlankAsNoneInt = None
     name: str | None = None
     raid_level: str | None = Field(
         default=None,
@@ -71,7 +66,7 @@ class DriveStoragePool(DriveBaseModel):
     )
     type: str | None = None
     status: str | None = None
-    total_bytes: int | None = Field(
+    total_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices(
             "totalBytes",
@@ -81,11 +76,11 @@ class DriveStoragePool(DriveBaseModel):
             "size",
         ),
     )
-    used_bytes: int | None = Field(
+    used_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices("usedBytes", "used_bytes", "usedSize", "used"),
     )
-    free_bytes: int | None = Field(
+    free_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices(
             "freeBytes",
@@ -100,7 +95,7 @@ class DriveStoragePool(DriveBaseModel):
 class DrivePhysicalDisk(DriveBaseModel):
     """Physical drive bay / disk telemetry returned by ``GET /proxy/drive/api/v2/storage``."""
 
-    bay: int | str | None = Field(
+    bay: BlankAsNoneIntOrStr = Field(
         default=None,
         validation_alias=AliasChoices("bay", "slot", "bayNumber", "slotNumber"),
     )
@@ -117,7 +112,7 @@ class DrivePhysicalDisk(DriveBaseModel):
         validation_alias=AliasChoices("type", "diskType", "mediaType"),
     )
     status: str | None = None
-    capacity_bytes: int | None = Field(
+    capacity_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices(
             "capacityBytes",
@@ -127,11 +122,11 @@ class DrivePhysicalDisk(DriveBaseModel):
             "capacity",
         ),
     )
-    temperature: float | int | None = Field(
+    temperature: BlankAsNoneNumber = Field(
         default=None,
         validation_alias=AliasChoices("temperature", "temp", "temperatureC"),
     )
-    power_on_hours: int | None = Field(
+    power_on_hours: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices("powerOnHours", "power_on_hours", "powerOnTime"),
     )
@@ -139,11 +134,11 @@ class DrivePhysicalDisk(DriveBaseModel):
         default=None,
         validation_alias=AliasChoices("smartStatus", "smart_status", "smartHealth"),
     )
-    wear_level: float | int | None = Field(
+    wear_level: BlankAsNoneNumber = Field(
         default=None,
         validation_alias=AliasChoices("wearLevel", "wear_level", "wearPercentage", "wear"),
     )
-    bad_sectors: int | None = Field(
+    bad_sectors: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices(
             "badSectors",
@@ -152,7 +147,7 @@ class DrivePhysicalDisk(DriveBaseModel):
             "uncorrectableSectors",
         ),
     )
-    smart: dict[str, Any] | None = None
+    smart: BlankAsNoneDict = None
 
     @model_validator(mode="before")
     @classmethod
@@ -165,15 +160,12 @@ class DrivePhysicalDisk(DriveBaseModel):
             return data
 
         copied: dict[str, Any] | None = None
-        for target_key, top_keys, smart_keys, blank_is_missing in _SMART_FIELD_RULES:
-            if any(
-                not _is_missing(data.get(key), blank_is_missing=blank_is_missing)
-                for key in top_keys
-            ):
+        for target_key, top_keys, smart_keys in _SMART_FIELD_RULES:
+            if any(not is_blank_or_none(data.get(key)) for key in top_keys):
                 continue
             for smart_key in smart_keys:
                 val = smart.get(smart_key)
-                if not _is_missing(val, blank_is_missing=blank_is_missing):
+                if not is_blank_or_none(val):
                     if copied is None:
                         copied = dict(data)
                     for key in top_keys:
@@ -186,22 +178,22 @@ class DrivePhysicalDisk(DriveBaseModel):
 class DriveCacheSlot(DriveBaseModel):
     """NVMe/SSD cache slot returned by ``GET /proxy/drive/api/v2/storage``."""
 
-    slot: int | str | None = Field(
+    slot: BlankAsNoneIntOrStr = Field(
         default=None,
         validation_alias=AliasChoices("slot", "bay", "slotNumber"),
     )
     id: str | None = None
     model: str | None = None
     status: str | None = None
-    capacity_bytes: int | None = Field(
+    capacity_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices("capacityBytes", "capacity_bytes", "sizeBytes", "size"),
     )
-    temperature: float | int | None = Field(
+    temperature: BlankAsNoneNumber = Field(
         default=None,
         validation_alias=AliasChoices("temperature", "temp", "temperatureC"),
     )
-    wear_level: float | int | None = Field(
+    wear_level: BlankAsNoneNumber = Field(
         default=None,
         validation_alias=AliasChoices("wearLevel", "wear_level", "wear"),
     )
@@ -227,20 +219,26 @@ class DriveStorageInfo(DriveBaseModel):
     @model_validator(mode="before")
     @classmethod
     def _normalize_collections(cls, data: Any) -> Any:
-        """Coerce null collection fields to empty lists and drop null entries in lists."""
+        """Coerce null/blank collection fields to empty lists and drop null entries in lists."""
         if not isinstance(data, Mapping):
             return data
 
         copied: dict[str, Any] | None = None
         for keys in _COLLECTION_ALIASES:
+            has_non_missing = any(
+                not is_blank_or_none(data.get(key)) for key in keys if key in data
+            )
             for key in keys:
                 if key not in data:
                     continue
                 value = data[key]
-                if value is None:
+                if is_blank_or_none(value):
                     if copied is None:
                         copied = dict(data)
-                    copied[key] = []
+                    if has_non_missing:
+                        copied.pop(key, None)
+                    else:
+                        copied[key] = []
                 elif isinstance(value, list) and any(item is None for item in value):
                     if copied is None:
                         copied = dict(data)

@@ -8,7 +8,16 @@ from typing import Any, Final
 
 from pydantic import AliasChoices, Field, model_validator
 
-from .base import DriveBaseModel
+from .base import (
+    BlankAsNoneBool,
+    BlankAsNoneDict,
+    BlankAsNoneFloat,
+    BlankAsNoneInt,
+    BlankAsNoneNumber,
+    BlankAsNoneNumberOrStr,
+    DriveBaseModel,
+    is_blank_or_none,
+)
 
 _MAC_SEPARATOR_RE: Final[re.Pattern[str]] = re.compile(r"[:\-.\s]+")
 _HEX_12_RE: Final[re.Pattern[str]] = re.compile(r"[0-9a-f]{12}")
@@ -62,10 +71,11 @@ _DEVICE_INFO_NESTED_FIELDS: Final[
 )
 
 
-def _first_non_none(mapping: Mapping[str, Any], keys: tuple[str, ...]) -> Any:
-    """Return the first non-None value found for ``keys`` in ``mapping``."""
+def _first_present(mapping: Mapping[str, Any], keys: tuple[str, ...]) -> Any:
+    """Return the first non-None and non-blank value found for ``keys`` in ``mapping``."""
     for key in keys:
-        if (value := mapping.get(key)) is not None:
+        value = mapping.get(key)
+        if not is_blank_or_none(value):
             return value
     return None
 
@@ -77,8 +87,8 @@ class DriveSystemInfo(DriveBaseModel):
     name: str | None = None
     shortname: str | None = None
     device_state: str | None = Field(default=None, alias="deviceState")
-    cloud_connected: bool | None = Field(default=None, alias="cloudConnected")
-    hardware: dict[str, Any] | None = None
+    cloud_connected: BlankAsNoneBool = Field(default=None, alias="cloudConnected")
+    hardware: BlankAsNoneDict = None
 
     @model_validator(mode="before")
     @classmethod
@@ -90,9 +100,11 @@ class DriveSystemInfo(DriveBaseModel):
         if not isinstance(hardware, Mapping):
             return data
         copied = dict(data)
-        if copied.get("mac") in (None, "") and hardware.get("mac") not in (None, ""):
+        if is_blank_or_none(copied.get("mac")) and not is_blank_or_none(hardware.get("mac")):
             copied["mac"] = hardware["mac"]
-        if copied.get("shortname") in (None, "") and hardware.get("shortname") not in (None, ""):
+        if is_blank_or_none(copied.get("shortname")) and not is_blank_or_none(
+            hardware.get("shortname")
+        ):
             copied["shortname"] = hardware["shortname"]
         return copied
 
@@ -111,19 +123,19 @@ class DriveSystemInfo(DriveBaseModel):
 class DriveDeviceInfo(DriveBaseModel):
     """Hardware telemetry returned by ``GET /proxy/drive/api/v2/systems/device-info``."""
 
-    cpu_usage: float | None = Field(
+    cpu_usage: BlankAsNoneFloat = Field(
         default=None,
         validation_alias=AliasChoices("cpuUsage", "cpu_usage", "cpuPercent", "cpuUtilization"),
     )
-    cpu_temperature: float | None = Field(
+    cpu_temperature: BlankAsNoneFloat = Field(
         default=None,
         validation_alias=AliasChoices("cpuTemperature", "cpu_temperature", "cpuTemp"),
     )
-    memory_usage: float | None = Field(
+    memory_usage: BlankAsNoneFloat = Field(
         default=None,
         validation_alias=AliasChoices("memoryUsage", "memory_usage", "memoryPercent"),
     )
-    memory_total_bytes: int | None = Field(
+    memory_total_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices(
             "memoryTotalBytes",
@@ -132,7 +144,7 @@ class DriveDeviceInfo(DriveBaseModel):
             "totalMemory",
         ),
     )
-    memory_used_bytes: int | None = Field(
+    memory_used_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices(
             "memoryUsedBytes",
@@ -157,7 +169,7 @@ class DriveDeviceInfo(DriveBaseModel):
         default=None,
         validation_alias=AliasChoices("driveVersion", "drive_version", "appVersion"),
     )
-    nic_link_speed: int | float | str | None = Field(
+    nic_link_speed: BlankAsNoneNumberOrStr = Field(
         default=None,
         validation_alias=AliasChoices(
             "nicLinkSpeed",
@@ -166,7 +178,7 @@ class DriveDeviceInfo(DriveBaseModel):
             "nicSpeedMbps",
         ),
     )
-    uptime_seconds: int | float | None = Field(
+    uptime_seconds: BlankAsNoneNumber = Field(
         default=None,
         validation_alias=AliasChoices("uptimeSeconds", "uptime_seconds", "uptime"),
     )
@@ -179,15 +191,17 @@ class DriveDeviceInfo(DriveBaseModel):
             return data
         copied: dict[str, Any] | None = None
         for section_keys, target_key, top_keys, nested_keys in _DEVICE_INFO_NESTED_FIELDS:
-            if _first_non_none(data, top_keys) is not None:
+            if _first_present(data, top_keys) is not None:
                 continue
             for section_key in section_keys:
                 section = data.get(section_key)
                 if isinstance(section, Mapping):
-                    value = _first_non_none(section, nested_keys)
+                    value = _first_present(section, nested_keys)
                     if value is not None:
                         if copied is None:
                             copied = dict(data)
+                        for key in top_keys:
+                            copied.pop(key, None)
                         copied[target_key] = value
                         break
         return copied if copied is not None else data
@@ -196,7 +210,7 @@ class DriveDeviceInfo(DriveBaseModel):
 class DriveNetworkIO(DriveBaseModel):
     """Network throughput returned by ``GET /proxy/drive/api/v2/systems/network-io``."""
 
-    rx_bytes_per_sec: float | None = Field(
+    rx_bytes_per_sec: BlankAsNoneFloat = Field(
         default=None,
         validation_alias=AliasChoices(
             "rxBytesPerSec",
@@ -206,7 +220,7 @@ class DriveNetworkIO(DriveBaseModel):
             "rxBytes",
         ),
     )
-    tx_bytes_per_sec: float | None = Field(
+    tx_bytes_per_sec: BlankAsNoneFloat = Field(
         default=None,
         validation_alias=AliasChoices(
             "txBytesPerSec",
@@ -216,7 +230,7 @@ class DriveNetworkIO(DriveBaseModel):
             "txBytes",
         ),
     )
-    timestamp: str | int | float | None = None
+    timestamp: BlankAsNoneNumberOrStr = None
 
 
 class DriveFanControl(DriveBaseModel):
@@ -239,16 +253,16 @@ class DriveFanControl(DriveBaseModel):
     @model_validator(mode="before")
     @classmethod
     def _coerce_null_profiles(cls, data: Any) -> Any:
-        """Coerce explicit ``None`` for available fan profile lists to ``[]``."""
+        """Coerce explicit null or blank available fan profile lists to ``[]``."""
         if not isinstance(data, Mapping):
             return data
-        if not any(key in data and data[key] is None for key in _FAN_PROFILES_KEYS):
+        if not any(key in data and is_blank_or_none(data[key]) for key in _FAN_PROFILES_KEYS):
             return data
         copied = dict(data)
-        has_non_none = any(copied.get(key) is not None for key in _FAN_PROFILES_KEYS)
+        has_non_missing = any(not is_blank_or_none(copied.get(key)) for key in _FAN_PROFILES_KEYS)
         for key in _FAN_PROFILES_KEYS:
-            if key in copied and copied[key] is None:
-                if has_non_none:
+            if key in copied and is_blank_or_none(copied[key]):
+                if has_non_missing:
                     del copied[key]
                 else:
                     copied[key] = []

@@ -110,12 +110,12 @@ async def test_get_storage_healthy_payload() -> None:
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
             mocked.get(f"{base_url}{STORAGE_PATH}", status=200, payload=payload)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            storage = await client.get_storage()
+            ) as client:
+                storage = await client.get_storage()
 
     assert isinstance(storage, DriveStorageInfo)
     assert len(storage.pools) == 1
@@ -206,12 +206,12 @@ async def test_get_storage_data_envelope_aliases_and_extra_fields() -> None:
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
             mocked.get(f"{base_url}{STORAGE_PATH}", status=200, payload=payload)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            storage = await client.storage.get()
+            ) as client:
+                storage = await client.storage.get()
 
     assert storage.model_extra == {"futureStorageField": {"version": 2}}
     pool = storage.pools[0]
@@ -294,12 +294,12 @@ async def test_get_storage_degraded_pools_and_smart_failing_disks() -> None:
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
             mocked.get(f"{base_url}{STORAGE_PATH}", status=200, payload=raw_payload)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            storage = await client.get_storage()
+            ) as client:
+                storage = await client.get_storage()
 
     # Caller input dictionary must never be mutated.
     assert raw_payload == snapshot_before
@@ -354,14 +354,14 @@ async def test_get_storage_empty_bays_null_fields_and_absent_cache_slots() -> No
             mocked.get(f"{base_url}{STORAGE_PATH}", status=200, payload=payload_nulls)
             mocked.get(f"{base_url}{STORAGE_PATH}", status=200, payload=payload_empty)
             mocked.get(f"{base_url}{STORAGE_PATH}", status=200, payload=payload_null_disk_entry)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            storage_nulls = await client.get_storage()
-            storage_empty = await client.get_storage()
-            storage_null_entry = await client.get_storage()
+            ) as client:
+                storage_nulls = await client.get_storage()
+                storage_empty = await client.get_storage()
+                storage_null_entry = await client.get_storage()
 
     assert storage_nulls.pools == []
     assert storage_nulls.cache_slots == []
@@ -379,6 +379,116 @@ async def test_get_storage_empty_bays_null_fields_and_absent_cache_slots() -> No
 
     assert len(storage_null_entry.disks) == 1
     assert storage_null_entry.disks[0].bay == 1
+
+
+async def test_get_storage_empty_string_optional_fields_coerce_cleanly() -> None:
+    """Empty and whitespace-only strings in optional non-string storage fields coerce cleanly."""
+    base_url = "https://192.168.1.50"
+    payload_blank_fields: dict[str, Any] = {
+        "pools": [
+            {
+                "id": "pool-blank",
+                "number": "",
+                "totalBytes": "  ",
+                "usedBytes": "",
+                "freeBytes": "",
+            }
+        ],
+        "disks": [
+            {
+                "bay": "",
+                "capacityBytes": "",
+                "temperature": "",
+                "powerOnHours": "  ",
+                "wearLevel": "",
+                "badSectors": "",
+                "smart": "",
+            },
+            {
+                "bay": 2,
+                "temperature": "",
+                "powerOnHours": "   ",
+                "smart": {
+                    "status": "PASSED",
+                    "temperature": 41,
+                    "powerOnHours": "",
+                    "wear": "  ",
+                    "badSectors": "",
+                },
+            },
+        ],
+        "cacheSlots": [
+            {
+                "slot": "  ",
+                "capacityBytes": "",
+                "temperature": "",
+                "wearLevel": " ",
+            }
+        ],
+    }
+    payload_blank_collections: dict[str, Any] = {
+        "pools": "",
+        "disks": "   ",
+        "cacheSlots": "",
+    }
+    payload_blank_alias_fallback: dict[str, Any] = {
+        "pools": "",
+        "storagePools": [{"id": "pool-real", "number": 1}],
+    }
+
+    async with aiohttp.ClientSession() as session:
+        with aioresponses() as mocked:
+            mocked.get(f"{base_url}{STORAGE_PATH}", status=200, payload=payload_blank_fields)
+            mocked.get(f"{base_url}{STORAGE_PATH}", status=200, payload=payload_blank_collections)
+            mocked.get(
+                f"{base_url}{STORAGE_PATH}", status=200, payload=payload_blank_alias_fallback
+            )
+            async with UniFiDriveClient(
+                auth=ApiKeyAuth(api_key="test-key"),
+                base_url=base_url,
+                session=session,
+            ) as client:
+                storage = await client.get_storage()
+                blank_collections = await client.get_storage()
+                alias_fallback = await client.get_storage()
+
+    pool = storage.pools[0]
+    assert pool.id == "pool-blank"
+    assert pool.number is None
+    assert pool.total_bytes is None
+    assert pool.used_bytes is None
+    assert pool.free_bytes is None
+
+    blank_disk = storage.disks[0]
+    assert blank_disk.bay is None
+    assert blank_disk.capacity_bytes is None
+    assert blank_disk.temperature is None
+    assert blank_disk.power_on_hours is None
+    assert blank_disk.wear_level is None
+    assert blank_disk.bad_sectors is None
+    assert blank_disk.smart is None
+
+    smart_disk = storage.disks[1]
+    assert smart_disk.bay == 2
+    assert smart_disk.smart_status == "PASSED"
+    assert smart_disk.temperature == 41
+    assert smart_disk.power_on_hours is None
+    assert smart_disk.wear_level is None
+    assert smart_disk.bad_sectors is None
+
+    cache = storage.cache_slots[0]
+    assert cache.slot is None
+    assert cache.capacity_bytes is None
+    assert cache.temperature is None
+    assert cache.wear_level is None
+
+    assert blank_collections.pools == []
+    assert blank_collections.disks == []
+    assert blank_collections.cache_slots == []
+
+    assert len(alias_fallback.pools) == 1
+    assert alias_fallback.pools[0].id == "pool-real"
+    assert alias_fallback.pools[0].number == 1
 
 
 def test_storage_validators_reject_non_mapping_via_parse_record() -> None:
@@ -417,13 +527,13 @@ async def test_get_storage_malformed_payloads_raise_response_error(
                 body=body,
                 content_type=content_type,
             )
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            with pytest.raises(UniFiResponseError):
-                await client.get_storage()
+            ) as client:
+                with pytest.raises(UniFiResponseError):
+                    await client.get_storage()
 
 
 async def test_get_storage_propagates_proxy_and_http_errors() -> None:
@@ -443,25 +553,24 @@ async def test_get_storage_propagates_proxy_and_http_errors() -> None:
             mocked.get(f"{base_url}{STORAGE_PATH}", status=401, payload={"error": "unauthorized"})
             mocked.get(f"{base_url}{STORAGE_PATH}", status=503, body="unavailable")
 
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key=api_key),
                 base_url=base_url,
                 session=session,
-            )
+            ) as client:
+                with pytest.raises(UniFiConnectionError) as redirect_exc:
+                    await client.get_storage()
+                assert api_key not in str(redirect_exc.value)
 
-            with pytest.raises(UniFiConnectionError) as redirect_exc:
-                await client.get_storage()
-            assert api_key not in str(redirect_exc.value)
+                with pytest.raises(UniFiConnectionError) as html_exc:
+                    await client.get_storage()
+                assert api_key not in str(html_exc.value)
 
-            with pytest.raises(UniFiConnectionError) as html_exc:
-                await client.get_storage()
-            assert api_key not in str(html_exc.value)
+                with pytest.raises(UniFiAuthenticationError) as auth_exc:
+                    await client.get_storage()
+                assert auth_exc.value.status_code == 401
+                assert api_key not in str(auth_exc.value)
 
-            with pytest.raises(UniFiAuthenticationError) as auth_exc:
-                await client.get_storage()
-            assert auth_exc.value.status_code == 401
-            assert api_key not in str(auth_exc.value)
-
-            with pytest.raises(UniFiResponseError) as server_exc:
-                await client.get_storage()
-            assert server_exc.value.status_code == 503
+                with pytest.raises(UniFiResponseError) as server_exc:
+                    await client.get_storage()
+                assert server_exc.value.status_code == 503

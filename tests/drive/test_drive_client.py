@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from unittest.mock import patch
 
@@ -13,6 +15,8 @@ from pydantic import ValidationError
 from unifi_official_api import (
     ApiKeyAuth,
     LocalAuth,
+    StorageEndpoint,
+    SystemEndpoint,
     UniFiAuthenticationError,
     UniFiConnectionError,
     UniFiDriveClient,
@@ -25,11 +29,30 @@ from unifi_official_api.const import DRIVE_API_PATH, DRIVE_SYSTEM_PATH
 from unifi_official_api.drive import (
     DriveBaseModel,
     DriveSystemInfo,
-    SystemEndpoint,
+)
+from unifi_official_api.drive import (
+    StorageEndpoint as DrivePkgStorageEndpoint,
+)
+from unifi_official_api.drive import (
+    SystemEndpoint as DrivePkgSystemEndpoint,
 )
 from unifi_official_api.drive import (
     UniFiDriveClient as DrivePkgClient,
 )
+
+
+@contextmanager
+def _spy_request_kwargs(session: aiohttp.ClientSession) -> Iterator[list[dict[str, Any]]]:
+    """Capture keyword arguments passed to ``session.request``."""
+    captured_kwargs: list[dict[str, Any]] = []
+    original_request = session.request
+
+    def spy_request(method: str, url: Any, **kwargs: Any) -> Any:
+        captured_kwargs.append(kwargs)
+        return original_request(method, url, **kwargs)
+
+    with patch.object(session, "request", side_effect=spy_request):
+        yield captured_kwargs
 
 
 def test_drive_constants_and_exports() -> None:
@@ -38,7 +61,8 @@ def test_drive_constants_and_exports() -> None:
     assert DRIVE_SYSTEM_PATH == "/api/system"
     assert UniFiDriveClient is DrivePkgClient
     assert issubclass(DriveSystemInfo, DriveBaseModel)
-    assert SystemEndpoint is not None
+    assert StorageEndpoint is DrivePkgStorageEndpoint
+    assert SystemEndpoint is DrivePkgSystemEndpoint
 
 
 def test_drive_client_requires_base_url() -> None:
@@ -115,7 +139,6 @@ async def test_drive_client_session_ownership_and_headers() -> None:
 async def test_drive_client_disables_redirects_and_passes_local_ssl() -> None:
     """Requests pass allow_redirects=False and LocalAuth verify_ssl per request."""
     base_url = "https://192.168.1.50"
-    captured_kwargs: list[dict[str, Any]] = []
 
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
@@ -124,19 +147,13 @@ async def test_drive_client_disables_redirects_and_passes_local_ssl() -> None:
                 status=200,
                 payload={"mac": "aa:bb:cc:dd:ee:ff"},
             )
-            original_request = session.request
-
-            def spy_request(method: str, url: Any, **kwargs: Any) -> Any:
-                captured_kwargs.append(kwargs)
-                return original_request(method, url, **kwargs)
-
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=LocalAuth(api_key="test-key", verify_ssl=False),
                 base_url=base_url,
                 session=session,
-            )
-            with patch.object(session, "request", side_effect=spy_request):
-                await client.get_system_info()
+            ) as client:
+                with _spy_request_kwargs(session) as captured_kwargs:
+                    await client.get_system_info()
 
     assert len(captured_kwargs) == 1
     assert captured_kwargs[0]["allow_redirects"] is False
@@ -146,7 +163,6 @@ async def test_drive_client_disables_redirects_and_passes_local_ssl() -> None:
 async def test_drive_client_apikey_auth_does_not_override_ssl() -> None:
     """ApiKeyAuth leaves per-request SSL override unset."""
     base_url = "https://192.168.1.50"
-    captured_kwargs: list[dict[str, Any]] = []
 
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
@@ -155,19 +171,13 @@ async def test_drive_client_apikey_auth_does_not_override_ssl() -> None:
                 status=200,
                 payload={"mac": "aa:bb:cc:dd:ee:ff"},
             )
-            original_request = session.request
-
-            def spy_request(method: str, url: Any, **kwargs: Any) -> Any:
-                captured_kwargs.append(kwargs)
-                return original_request(method, url, **kwargs)
-
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            with patch.object(session, "request", side_effect=spy_request):
-                await client.get_system_info()
+            ) as client:
+                with _spy_request_kwargs(session) as captured_kwargs:
+                    await client.get_system_info()
 
     assert len(captured_kwargs) == 1
     assert "ssl" not in captured_kwargs[0]
@@ -189,12 +199,12 @@ async def test_system_info_happy_path_and_extra_fields() -> None:
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
             mocked.get(f"{base_url}{DRIVE_SYSTEM_PATH}", status=200, payload=payload)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            info = await client.system.get_info()
+            ) as client:
+                info = await client.system.get_info()
 
     assert info.mac == "AA:BB:CC:DD:EE:FF"
     assert info.normalized_mac == "aa:bb:cc:dd:ee:ff"
@@ -220,28 +230,27 @@ async def test_system_info_hardware_extraction_and_sparse_payload() -> None:
                 },
             )
             mocked.get(f"{base_url}{DRIVE_SYSTEM_PATH}", status=200, payload={})
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
+            ) as client:
+                nested_info = await client.get_system_info()
+                assert nested_info.mac == "11-22-33-44-55-66"
+                assert nested_info.normalized_mac == "11:22:33:44:55:66"
+                assert nested_info.shortname == "UNAS-PRO-8"
+                assert nested_info.hardware == {
+                    "mac": "11-22-33-44-55-66",
+                    "shortname": "UNAS-PRO-8",
+                }
 
-            nested_info = await client.get_system_info()
-            assert nested_info.mac == "11-22-33-44-55-66"
-            assert nested_info.normalized_mac == "11:22:33:44:55:66"
-            assert nested_info.shortname == "UNAS-PRO-8"
-            assert nested_info.hardware == {
-                "mac": "11-22-33-44-55-66",
-                "shortname": "UNAS-PRO-8",
-            }
-
-            sparse_info = await client.get_system_info()
-            assert sparse_info.mac is None
-            assert sparse_info.normalized_mac is None
-            assert sparse_info.name is None
-            assert sparse_info.shortname is None
-            assert sparse_info.device_state is None
-            assert sparse_info.cloud_connected is None
+                sparse_info = await client.get_system_info()
+                assert sparse_info.mac is None
+                assert sparse_info.normalized_mac is None
+                assert sparse_info.name is None
+                assert sparse_info.shortname is None
+                assert sparse_info.device_state is None
+                assert sparse_info.cloud_connected is None
 
 
 def test_system_info_top_level_wins_and_normalized_mac_variants() -> None:
@@ -262,6 +271,9 @@ def test_system_info_top_level_wins_and_normalized_mac_variants() -> None:
     assert DriveSystemInfo(mac="   ").normalized_mac is None
     assert DriveSystemInfo(mac=None).normalized_mac is None
     assert DriveSystemInfo(hardware=None).mac is None
+    blank_opt = DriveSystemInfo.model_validate({"cloudConnected": "", "hardware": "   "})
+    assert blank_opt.cloud_connected is None
+    assert blank_opt.hardware is None
     with pytest.raises(ValidationError):
         DriveSystemInfo.model_validate("not-a-mapping")
 
@@ -291,13 +303,13 @@ async def test_system_info_invalid_payloads_raise_response_error(
                 body=body,
                 content_type=content_type,
             )
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            with pytest.raises(UniFiResponseError):
-                await client.get_system_info()
+            ) as client:
+                with pytest.raises(UniFiResponseError):
+                    await client.get_system_info()
 
 
 @pytest.mark.parametrize("status", [301, 302, 307])
@@ -327,13 +339,13 @@ async def test_3xx_redirects_raise_connection_error_without_leakage(
                 content_type=content_type,
                 headers={"Location": f"https://192.168.1.50/login?{secret_query}"},
             )
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key=api_key),
                 base_url=base_url,
                 session=session,
-            )
-            with pytest.raises(UniFiConnectionError) as exc_info:
-                await client.get_system_info()
+            ) as client:
+                with pytest.raises(UniFiConnectionError) as exc_info:
+                    await client.get_system_info()
 
     assert not isinstance(exc_info.value, UniFiAuthenticationError)
     assert api_key not in str(exc_info.value)
@@ -341,6 +353,7 @@ async def test_3xx_redirects_raise_connection_error_without_leakage(
     assert secret_query not in str(exc_info.value)
 
 
+@pytest.mark.parametrize("status", [200, 401, 403])
 @pytest.mark.parametrize(
     ("body", "content_type"),
     [
@@ -354,37 +367,12 @@ async def test_3xx_redirects_raise_connection_error_without_leakage(
         ("\t<HTML><head></head><body>Updating</body></html>", "application/octet-stream"),
     ],
 )
-async def test_2xx_html_boot_pages_raise_connection_error(
+async def test_html_proxy_pages_raise_connection_error(
+    status: int,
     body: str,
     content_type: str,
 ) -> None:
-    """2xx HTML pages from the proxy raise UniFiConnectionError, not auth or decode errors."""
-    base_url = "https://192.168.1.50"
-    api_key = "super-secret-api-key"
-
-    async with aiohttp.ClientSession() as session:
-        with aioresponses() as mocked:
-            mocked.get(
-                f"{base_url}{DRIVE_SYSTEM_PATH}",
-                status=200,
-                body=body,
-                content_type=content_type,
-            )
-            client = UniFiDriveClient(
-                auth=ApiKeyAuth(api_key=api_key),
-                base_url=base_url,
-                session=session,
-            )
-            with pytest.raises(UniFiConnectionError) as exc_info:
-                await client.get_system_info()
-
-    assert not isinstance(exc_info.value, UniFiAuthenticationError)
-    assert api_key not in str(exc_info.value)
-
-
-@pytest.mark.parametrize("status", [401, 403])
-async def test_401_and_403_raise_authentication_error_without_leakage(status: int) -> None:
-    """HTTP 401 and 403 responses raise UniFiAuthenticationError without leaking the API key."""
+    """2xx, 401, and 403 HTML pages raise UniFiConnectionError, not auth or decode errors."""
     base_url = "https://192.168.1.50"
     api_key = "super-secret-api-key"
 
@@ -393,15 +381,54 @@ async def test_401_and_403_raise_authentication_error_without_leakage(status: in
             mocked.get(
                 f"{base_url}{DRIVE_SYSTEM_PATH}",
                 status=status,
-                payload={"error": "unauthorized"},
+                body=body,
+                content_type=content_type,
             )
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key=api_key),
                 base_url=base_url,
                 session=session,
+            ) as client:
+                with pytest.raises(UniFiConnectionError) as exc_info:
+                    await client.get_system_info()
+
+    assert not isinstance(exc_info.value, UniFiAuthenticationError)
+    assert api_key not in str(exc_info.value)
+    assert api_key not in repr(exc_info.value)
+
+
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize(
+    ("body", "content_type"),
+    [
+        ('{"error": "unauthorized"}', "application/json"),
+        ("Unauthorized", "text/plain"),
+    ],
+)
+async def test_401_and_403_non_html_raise_authentication_error_without_leakage(
+    status: int,
+    body: str,
+    content_type: str,
+) -> None:
+    """HTTP 401 and 403 JSON/plain-text responses raise UniFiAuthenticationError without leakage."""
+    base_url = "https://192.168.1.50"
+    api_key = "super-secret-api-key"
+
+    async with aiohttp.ClientSession() as session:
+        with aioresponses() as mocked:
+            mocked.get(
+                f"{base_url}{DRIVE_SYSTEM_PATH}",
+                status=status,
+                body=body,
+                content_type=content_type,
             )
-            with pytest.raises(UniFiAuthenticationError) as exc_info:
-                await client.get_system_info()
+            async with UniFiDriveClient(
+                auth=ApiKeyAuth(api_key=api_key),
+                base_url=base_url,
+                session=session,
+            ) as client:
+                with pytest.raises(UniFiAuthenticationError) as exc_info:
+                    await client.get_system_info()
 
     assert exc_info.value.status_code == status
     assert api_key not in str(exc_info.value)
@@ -432,13 +459,13 @@ async def test_http_error_statuses_delegate_to_standard_exceptions(
                 status=status,
                 body="error",
             )
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            with pytest.raises(expected_exc):
-                await client.get_system_info()
+            ) as client:
+                with pytest.raises(expected_exc):
+                    await client.get_system_info()
 
 
 @pytest.mark.parametrize(
@@ -468,13 +495,13 @@ async def test_transport_failures_raise_standard_exceptions(
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
             mocked.get(f"{base_url}{DRIVE_SYSTEM_PATH}", exception=exc)
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key=api_key),
                 base_url=base_url,
                 session=session,
-            )
-            with pytest.raises(expected_exc) as exc_info:
-                await client.get_system_info()
+            ) as client:
+                with pytest.raises(expected_exc) as exc_info:
+                    await client.get_system_info()
 
     assert api_key not in str(exc_info.value)
 
@@ -494,12 +521,12 @@ async def test_validate_connection_returns_bool() -> None:
             mocked.get(f"{base_url}{DRIVE_SYSTEM_PATH}", status=302)
             mocked.get(f"{base_url}{DRIVE_SYSTEM_PATH}", exception=TimeoutError())
 
-            client = UniFiDriveClient(
+            async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),
                 base_url=base_url,
                 session=session,
-            )
-            assert await client.validate_connection() is True
-            assert await client.validate_connection() is False
-            assert await client.validate_connection() is False
-            assert await client.validate_connection() is False
+            ) as client:
+                assert await client.validate_connection() is True
+                assert await client.validate_connection() is False
+                assert await client.validate_connection() is False
+                assert await client.validate_connection() is False

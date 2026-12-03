@@ -31,6 +31,7 @@ from .drive import (
     DriveStoragePool,
     DriveSystemInfo,
     StorageEndpoint,
+    SystemEndpoint,
     UniFiDriveClient,
 )
 from .exceptions import (
@@ -83,6 +84,7 @@ __all__ = [
     "DriveStoragePool",
     "DriveSystemInfo",
     "StorageEndpoint",
+    "SystemEndpoint",
     # Exceptions
     "UniFiAuthenticationError",
     "UniFiConnectionError",
