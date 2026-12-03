@@ -14,8 +14,8 @@ from unifi_official_api.const import (
     DRIVE_API_PATH,
     HEADER_CONTENT_TYPE,
 )
-from unifi_official_api.drive.endpoints import SystemEndpoint
-from unifi_official_api.drive.models import DriveSystemInfo
+from unifi_official_api.drive.endpoints import StorageEndpoint, SystemEndpoint
+from unifi_official_api.drive.models import DriveStorageInfo, DriveSystemInfo
 from unifi_official_api.exceptions import UniFiConnectionError, UniFiError
 
 if TYPE_CHECKING:
@@ -55,6 +55,7 @@ class UniFiDriveClient(BaseUniFiClient):
             timeout=timeout,
             connect_timeout=connect_timeout,
         )
+        self.storage = StorageEndpoint(self)
         self.system = SystemEndpoint(self)
 
     def _ssl_for_request(self) -> bool | None:
@@ -132,6 +133,10 @@ class UniFiDriveClient(BaseUniFiClient):
             request_path=request_path,
             log_body=log_body,
         )
+
+    async def get_storage(self) -> DriveStorageInfo:
+        """Retrieve storage pools, disks, and cache slots from ``GET /storage``."""
+        return await self.storage.get()
 
     async def get_system_info(self) -> DriveSystemInfo:
         """Retrieve console system identity from ``GET /api/system``."""
