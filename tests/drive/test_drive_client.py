@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -11,7 +10,6 @@ import pytest
 from aioresponses import aioresponses
 from pydantic import ValidationError
 
-import unifi_official_api
 from unifi_official_api import (
     ApiKeyAuth,
     LocalAuth,
@@ -32,12 +30,6 @@ from unifi_official_api.drive import (
 from unifi_official_api.drive import (
     UniFiDriveClient as DrivePkgClient,
 )
-
-
-def test_package_imported_from_worktree() -> None:
-    """Ensure tests import unifi_official_api from the wt-107 worktree."""
-    package_path = Path(unifi_official_api.__file__).resolve()
-    assert "wt-107" in package_path.parts
 
 
 def test_drive_constants_and_exports() -> None:
