@@ -20,6 +20,7 @@ from .auth import AccessTokenAuth, ApiKeyAuth, ApiKeyType, LocalAuth
 from .base import RequestBudget
 from .carrier_fabric import UniFiCarrierFabricClient
 from .const import ConnectionType
+from .drive import UniFiDriveClient
 from .exceptions import (
     UniFiAuthenticationError,
     UniFiConnectionError,
@@ -51,6 +52,7 @@ __all__ = [
     # Clients
     "UniFiAccessClient",
     "UniFiCarrierFabricClient",
+    "UniFiDriveClient",
     "UniFiInnerSpaceClient",
     "UniFiMobilityClient",
     "UniFiNetworkClient",
