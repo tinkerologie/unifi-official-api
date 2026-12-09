@@ -666,7 +666,9 @@ class TestExternalArmProfileNonDisclosure:
         with pytest.raises(UniFiResponseError):
             await client.external_arm_profiles.update("profile-1", pin_code=self._MARKER)
 
-        self._assert_silent(caplog)
+        assert self._MARKER not in caplog.text
+        assert "profile-1" not in caplog.text
+        assert "Response is not JSON" in caplog.text
 
     async def test_listing_omits_the_response_body(self, caplog: pytest.LogCaptureFixture) -> None:
         caplog.set_level(logging.DEBUG, logger="unifi_official_api")

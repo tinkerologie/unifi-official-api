@@ -2564,7 +2564,7 @@ async def test_handle_response_malformed_numeric_pin_omitted_in_logs(
     assert exc_info.value.status_code == 200
     assert exc_info.value.response_body == raw_body
     assert "1234" not in caplog.text
-    assert api_base._REDACTED_MALFORMED_BODY in caplog.text
+    assert "pin" not in caplog.text
 
     caplog.clear()
 
@@ -2586,12 +2586,27 @@ async def test_handle_response_malformed_numeric_pin_omitted_in_logs(
     assert exc_info2.value.status_code == 200
     assert exc_info2.value.response_body == raw_body
     assert "1234" not in caplog.text
-    assert api_base._REDACTED_MALFORMED_BODY in caplog.text
+    assert "pin" not in caplog.text
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
     caplog.clear()
 
-    # 3. log_body=False path
+    # 3. HTTP error DEBUG body still redacts malformed numeric PIN
+    response_error = _make_response(
+        status=500,
+        text=raw_body,
+        method="GET",
+        path=path,
+    )
+    with caplog.at_level(logging.DEBUG), pytest.raises(UniFiResponseError):
+        await client._handle_response(response_error, request_path=path)
+
+    assert "1234" not in caplog.text
+    assert api_base._REDACTED_MALFORMED_BODY in caplog.text
+
+    caplog.clear()
+
+    # 4. log_body=False path on parse failure omits body completely
     response_no_body = _make_response(
         status=200,
         text=raw_body,
@@ -2608,7 +2623,8 @@ async def test_handle_response_malformed_numeric_pin_omitted_in_logs(
     assert exc_info3.value.status_code == 200
     assert exc_info3.value.response_body == raw_body
     assert "1234" not in caplog.text
-    assert "<body omitted," in caplog.text
+    assert "pin" not in caplog.text
+    assert "Response is not JSON for GET sites" in caplog.text
     assert api_base._REDACTED_MALFORMED_BODY not in caplog.text
 
 
@@ -2657,17 +2673,10 @@ async def test_handle_response_2xx_non_json_raises() -> None:
     assert exc_info.value.status_code == 200
 
 
-async def test_handle_response_non_json_warning_names_request_path(
+async def test_handle_response_non_json_warning_names_route_label(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The non-JSON warning must name the endpoint that failed.
-
-    Without the request path this warning identifies only the response body,
-    so a console returning an HTML page on one of several polled config
-    endpoints cannot be attributed to the call that actually failed. That is
-    exactly why a sustained burst of this warning in production could not be
-    pinned to a culprit endpoint.
-    """
+    """The non-JSON warning identifies the endpoint by static route label without body or raw path."""
     client = UniFiNetworkClient(
         auth=ApiKeyAuth(api_key="test-key"),
         base_url="https://192.168.1.1",
@@ -2683,7 +2692,7 @@ async def test_handle_response_non_json_warning_names_request_path(
     )
 
     with caplog.at_level(logging.WARNING), pytest.raises(UniFiResponseError):
-        await client._handle_response(response)
+        await client._handle_response(response, request_path=path)
 
     message = next(
         record.getMessage()
@@ -2691,18 +2700,17 @@ async def test_handle_response_non_json_warning_names_request_path(
         if "Response is not JSON" in record.getMessage()
     )
     assert "GET" in message
-    assert path in message
+    assert "trafficroutes" in message
+    assert "status=200" in message
+    assert "reason=non_json" in message
+    assert path not in message
+    assert "login" not in message
 
 
 async def test_handle_response_non_json_warning_omits_query_string(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The warning must log url.path, never the full URL.
-
-    A UniFi request URL can carry credentials in its query string. Logging
-    `response.url` instead of `response.url.path` would leak them into the
-    HA log and into any diagnostics upload, so this pins the safe form.
-    """
+    """The warning logs only the safe route label, never query strings or full paths."""
     client = UniFiNetworkClient(
         auth=ApiKeyAuth(api_key="test-key"),
         base_url="https://192.168.1.1",
@@ -2718,7 +2726,7 @@ async def test_handle_response_non_json_warning_omits_query_string(
     response.url.__str__.return_value = f"https://192.168.1.1{path}?apiKey=SUPER-SECRET"
 
     with caplog.at_level(logging.WARNING), pytest.raises(UniFiResponseError):
-        await client._handle_response(response)
+        await client._handle_response(response, request_path=path)
 
     message = next(
         record.getMessage()
@@ -2727,13 +2735,14 @@ async def test_handle_response_non_json_warning_omits_query_string(
     )
     assert "SUPER-SECRET" not in message
     assert "apiKey" not in message
-    assert path in message
+    assert path not in message
+    assert "sites" in message
 
 
 async def test_handle_response_unterminated_credential_redacted_in_logs(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Unterminated credentials in malformed responses are redacted in logs."""
+    """Unterminated credentials are redacted in error DEBUG logs and omitted from parse failures."""
     client = UniFiNetworkClient(
         auth=ApiKeyAuth(api_key="test-key"),
         base_url="https://192.168.1.1",
@@ -2742,6 +2751,24 @@ async def test_handle_response_unterminated_credential_redacted_in_logs(
     dummy_val = "fallback-unterminated-payload"
     path = "/proxy/network/v2/api/site/default/trafficroutes"
     response_body = f'{{"x_passphrase": "{dummy_val}'
+
+    # 1. HTTP 500 error still logs redacted body at DEBUG
+    err_response = _make_response(
+        status=500,
+        text=response_body,
+        method="GET",
+        path=path,
+    )
+    with caplog.at_level(logging.DEBUG), pytest.raises(UniFiResponseError):
+        await client._handle_response(err_response, request_path=path)
+
+    debug_records = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
+    debug_body_msg = next(msg for msg in debug_records if "Response status: 500, body:" in msg)
+    assert dummy_val not in debug_body_msg
+    assert '"x_passphrase": "**REDACTED**"' in debug_body_msg
+
+    # 2. Malformed 200 JSON omits body completely at both DEBUG and WARNING
+    caplog.clear()
     response = _make_response(
         status=200,
         text=response_body,
@@ -2749,26 +2776,20 @@ async def test_handle_response_unterminated_credential_redacted_in_logs(
         method="GET",
         path=path,
     )
-
     with caplog.at_level(logging.DEBUG), pytest.raises(UniFiResponseError) as exc_info:
-        await client._handle_response(response)
+        await client._handle_response(response, request_path=path)
 
     assert exc_info.value.status_code == 200
     assert exc_info.value.response_body == response_body
+    assert dummy_val not in caplog.text
+    assert "x_passphrase" not in caplog.text
+    assert path not in caplog.text
 
-    # Check DEBUG sink
-    debug_records = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
-    debug_body_msg = next(msg for msg in debug_records if "Response status: 200, body:" in msg)
-    assert dummy_val not in debug_body_msg
-    assert '"x_passphrase": "**REDACTED**"' in debug_body_msg
-
-    # Check WARNING sink (architecture analysis non-JSON 2xx warning path)
     warning_records = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     warning_body_msg = next(msg for msg in warning_records if "Response is not JSON" in msg)
-    assert dummy_val not in warning_body_msg
-    assert '"x_passphrase": "**REDACTED**"' in warning_body_msg
     assert "GET" in warning_body_msg
-    assert path in warning_body_msg
+    assert "trafficroutes" in warning_body_msg
+    assert "reason=malformed_json" in warning_body_msg
 
 
 async def test_handle_response_expected_unsupported_logs_debug_without_warning(
@@ -2811,7 +2832,9 @@ async def test_handle_response_expected_unsupported_logs_debug_without_warning(
     assert len(debug_records) == 1
     msg = debug_records[0].getMessage()
     assert "GET" in msg
-    assert path in msg
+    assert "project" in msg
+    assert path not in msg
+    assert "UniFi OS" not in msg
     assert "SUPER-SECRET" not in msg
     assert "apiKey" not in msg
 
@@ -2918,7 +2941,12 @@ async def test_probe_listing_expected_unsupported_log_level(
     if case == "opted-in":
         assert warnings == []
     else:
-        assert warnings == [f"Response is not JSON for GET {path}: {_UNIFI_OS_HTML}"]
+        route = "sites" if app == "network" else "cameras"
+        assert len(warnings) == 1
+        assert f"Response is not JSON for GET {route} (status=200," in warnings[0]
+        assert "reason=non_json)" in warnings[0]
+        assert path not in warnings[0]
+        assert _UNIFI_OS_HTML not in warnings[0]
 
 
 @pytest.mark.parametrize(
@@ -2970,7 +2998,11 @@ async def test_security_family_listing_expected_unsupported_log_level(
     if opted_in:
         assert warnings == []
     else:
-        assert warnings == [f"Response is not JSON for GET {path}: {_UNIFI_OS_HTML}"]
+        assert len(warnings) == 1
+        assert f"Response is not JSON for GET {resource} (status=200," in warnings[0]
+        assert "reason=non_json)" in warnings[0]
+        assert path not in warnings[0]
+        assert _UNIFI_OS_HTML not in warnings[0]
 
 
 async def test_handle_response_empty_body_returns_none() -> None:

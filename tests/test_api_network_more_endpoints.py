@@ -1536,12 +1536,14 @@ async def test_voucher_endpoints_omit_response_bodies(
             await endpoint(*args, **kwargs)
     assert "1234567890" not in caplog.text
     assert "Caf" not in caplog.text  # codespell:ignore caf
-    assert f"<body omitted, {len((await response.text()).encode())} bytes>" in caplog.text
     if non_json:
-        assert any(
-            record.levelname == "WARNING" and "body omitted" in record.getMessage()
-            for record in caplog.records
-        )
+        warning_msgs = [
+            record.getMessage() for record in caplog.records if record.levelname == "WARNING"
+        ]
+        assert any("Response is not JSON" in msg for msg in warning_msgs)
+        assert all("/login" not in msg and "1234567890" not in msg for msg in warning_msgs)
+    else:
+        assert f"<body omitted, {len((await response.text()).encode())} bytes>" in caplog.text
 
 
 async def test_non_voucher_transport_logs_redacted_body_by_default(
