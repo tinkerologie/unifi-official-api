@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Retry idempotent `GET` requests (both JSON and binary reads) at most once after transient HTTP `502`, `503`, or `504` gateway responses using 250–750 ms jitter (or a valid `Retry-After` up to 5 seconds), sharing the single retry attempt budget with `429` handling without deferring the shared request budget (#121).
+
 ## [3.5.0] - 2026-12-03
 
 ### Added

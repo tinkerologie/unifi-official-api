@@ -464,12 +464,19 @@ async def test_telemetry_proxy_and_http_error_paths(
     body: str,
     content_type: str,
     expected_exc: type[Exception],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Telemetry endpoints classify 3xx, 2xx HTML, 401, and 5xx through UniFiDriveClient."""
     api_key = "super-secret-drive-key"
+
+    async def _no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("unifi_official_api.base.asyncio.sleep", _no_sleep)
+
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
-            mocked.get(url, status=status, body=body, content_type=content_type)
+            mocked.get(url, status=status, body=body, content_type=content_type, repeat=True)
             async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key=api_key),
                 base_url=BASE_URL,

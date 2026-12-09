@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import math
+import random
 import re
 import time
 from abc import ABC, abstractmethod
@@ -25,6 +26,10 @@ from .const import (
     DEFAULT_CONNECT_TIMEOUT,
     DEFAULT_RATE_LIMIT_RETRY_AFTER,
     DEFAULT_TIMEOUT,
+    GATEWAY_RETRY_JITTER_MAX,
+    GATEWAY_RETRY_JITTER_MIN,
+    GATEWAY_RETRY_MAX_RETRY_AFTER,
+    GATEWAY_RETRY_STATUSES,
     HEADER_ACCEPT,
     HEADER_CONTENT_TYPE,
     HEADER_USER_AGENT,
@@ -120,21 +125,29 @@ def _redact(text: str) -> str:
     return json.dumps(_redact_json(value))
 
 
-def _retry_after_seconds(value: str | None) -> int:
-    """Parse a Retry-After delay or HTTP date, with a safe fallback."""
+def _parse_optional_retry_after_seconds(value: str | None) -> float | None:
+    """Parse an optional Retry-After delay or HTTP date, returning None if absent/invalid."""
     if not value:
-        return DEFAULT_RATE_LIMIT_RETRY_AFTER
+        return None
     try:
         seconds = float(value)
     except ValueError:
         try:
             deadline = parsedate_to_datetime(value)
         except TypeError, ValueError:
-            return DEFAULT_RATE_LIMIT_RETRY_AFTER
+            return None
         if deadline.tzinfo is None:
             deadline = deadline.replace(tzinfo=UTC)
         seconds = (deadline - datetime.now(UTC)).total_seconds()
     if not math.isfinite(seconds):
+        return None
+    return max(0.0, seconds)
+
+
+def _retry_after_seconds(value: str | None) -> int:
+    """Parse a Retry-After delay or HTTP date, with a safe fallback."""
+    seconds = _parse_optional_retry_after_seconds(value)
+    if seconds is None:
         return DEFAULT_RATE_LIMIT_RETRY_AFTER
     return max(0, math.ceil(seconds))
 
@@ -147,6 +160,16 @@ def parse_retry_after(headers: Mapping[str, str]) -> int:
     to DEFAULT_RATE_LIMIT_RETRY_AFTER when the header is missing or invalid.
     """
     return _retry_after_seconds(headers.get("Retry-After"))
+
+
+def parse_optional_retry_after(headers: Mapping[str, str]) -> float | None:
+    """Return an optional Retry-After delay in seconds, or None if missing/invalid."""
+    return _parse_optional_retry_after_seconds(headers.get("Retry-After"))
+
+
+def _gateway_retry_jitter() -> float:
+    """Return uniform backoff jitter for transient gateway retries."""
+    return random.uniform(GATEWAY_RETRY_JITTER_MIN, GATEWAY_RETRY_JITTER_MAX)  # nosec B311
 
 
 def _rate_limit_cooldown(retry_after: float | None) -> float:
@@ -394,13 +417,14 @@ class BaseUniFiClient(ABC):
         if self._rate_limiter is not None:
             self._rate_limiter.defer(_rate_limit_cooldown(retry_after))
 
-    async def _retry_once_after_rate_limit(
+    async def _retry_once(
         self,
         send: Callable[[], Awaitable[_T]],
+        method: str,
         description: str,
     ) -> _T:
         """
-        Run `send`, retrying it once after a short-lived 429.
+        Run `send` with one shared retry budget across 429 and transient GET 5xx.
 
         Rate-limited APIs are paced by `_throttle`, so a 429 means another
         consumer of the same API key drained the allowance. A rejected
@@ -411,21 +435,46 @@ class BaseUniFiClient(ABC):
         just refused. A long or missing Retry-After is raised to the caller
         without a retry.
 
+        Idempotent GET requests also retry at most once after a transient
+        gateway failure (502, 503, 504) using uniform jitter (250-750 ms) or
+        a valid `Retry-After` up to 5 seconds, without deferring the shared
+        request budget. Any mixed 429/5xx sequence shares the single retry
+        budget (at most two sends total).
+
         Raises:
             UniFiRateLimitError: If still rate limited after the retry, or the
                 server asks for a wait longer than RATE_LIMIT_MAX_RETRY_AFTER.
+            UniFiResponseError: If a gateway error is not eligible for retry,
+                its Retry-After exceeds GATEWAY_RETRY_MAX_RETRY_AFTER, or the
+                retry attempt also fails.
 
         """
-        if self._rate_limiter is None:
-            return await send()
+        is_get = method.upper() == "GET"
         try:
             return await send()
         except UniFiRateLimitError as err:
+            if self._rate_limiter is None:
+                raise
             retry_after = err.retry_after
             self._defer_after_rate_limit(retry_after)
             if retry_after is None or retry_after > RATE_LIMIT_MAX_RETRY_AFTER:
                 raise
             _LOGGER.debug("Rate limited on %s, retrying in %ss", description, retry_after)
+        except UniFiResponseError as err:
+            if not is_get or err.status_code not in GATEWAY_RETRY_STATUSES:
+                raise
+            retry_after = err.retry_after
+            if retry_after is not None and retry_after > GATEWAY_RETRY_MAX_RETRY_AFTER:
+                raise
+            jitter = _gateway_retry_jitter()
+            delay = max(retry_after, jitter) if retry_after is not None else jitter
+            _LOGGER.debug(
+                "Transient gateway error (%s) on %s, retrying in %.3fs",
+                err.status_code,
+                description,
+                delay,
+            )
+            await asyncio.sleep(delay)
         try:
             return await send()
         except UniFiRateLimitError as err:
@@ -445,16 +494,16 @@ class BaseUniFiClient(ABC):
         log_body: bool = True,
     ) -> dict[str, Any] | list[Any] | None:
         """
-        Make an HTTP request, retrying once after a short-lived 429.
+        Make an HTTP request, retrying once after a short-lived 429 or GET 502/503/504.
 
-        See `_retry_once_after_rate_limit`.
+        See `_retry_once`.
 
         Raises:
             UniFiRateLimitError: If still rate limited after the retry, or the
                 server asks for a wait longer than RATE_LIMIT_MAX_RETRY_AFTER.
 
         """
-        return await self._retry_once_after_rate_limit(
+        return await self._retry_once(
             lambda: self._request_once(
                 method,
                 path,
@@ -465,6 +514,7 @@ class BaseUniFiClient(ABC):
                 expected_unsupported=expected_unsupported,
                 log_body=log_body,
             ),
+            method,
             f"{method} {path}",
         )
 
@@ -637,10 +687,16 @@ class BaseUniFiClient(ABC):
 
         if status >= HTTPStatus.BAD_REQUEST:
             message = f"API error (status {status})"
+            retry_after = (
+                parse_optional_retry_after(response.headers)
+                if status in GATEWAY_RETRY_STATUSES
+                else None
+            )
             raise UniFiResponseError(
                 message,
                 status_code=status,
                 response_body=response_text,
+                retry_after=retry_after,
             )
 
         if not response_text:
@@ -849,8 +905,8 @@ class BaseUniFiClient(ABC):
         Returns:
             Tuple of (binary_content, content_type).
 
-        A 429 is waited out and retried once, like the JSON requests: see
-        `_retry_once_after_rate_limit`.
+        A 429 or transient gateway error (502, 503, 504) is retried at most
+        once, like JSON GET requests: see `_retry_once`.
 
         Raises:
             UniFiAuthenticationError: If authentication fails.
@@ -861,8 +917,9 @@ class BaseUniFiClient(ABC):
             UniFiTimeoutError: If request times out.
 
         """
-        return await self._retry_once_after_rate_limit(
+        return await self._retry_once(
             lambda: self._get_binary_once(path, params=params),
+            "GET",
             f"GET {path}",
         )
 
@@ -931,10 +988,16 @@ class BaseUniFiClient(ABC):
                             retry_after=parse_retry_after(response.headers),
                         )
                     msg = f"API error (status {status})"
+                    retry_after = (
+                        parse_optional_retry_after(response.headers)
+                        if status in GATEWAY_RETRY_STATUSES
+                        else None
+                    )
                     raise UniFiResponseError(
                         msg,
                         status_code=status,
                         response_body=text,
+                        retry_after=retry_after,
                     )
 
                 data = await response.read()

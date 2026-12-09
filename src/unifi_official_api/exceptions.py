@@ -64,6 +64,7 @@ class UniFiResponseError(UniFiError):
         response_body: str | None = None,
         *,
         api_error_code: str | None = None,
+        retry_after: float | None = None,
     ) -> None:
         """
         Initialize the exception.
@@ -73,12 +74,14 @@ class UniFiResponseError(UniFiError):
             status_code: The HTTP status code.
             response_body: The response body if available.
             api_error_code: Machine-readable API error code if available.
+            retry_after: Optional server-supplied Retry-After delay in seconds.
 
         """
         super().__init__(message)
         self.status_code = status_code
         self.response_body = response_body
         self.api_error_code = api_error_code
+        self.retry_after = retry_after
 
     def __str__(self) -> str:
         """Return safe string representation with status only."""
@@ -141,8 +144,8 @@ class UniFiRateLimitError(UniFiResponseError):
             status_code,
             response_body,
             api_error_code=api_error_code,
+            retry_after=retry_after,
         )
-        self.retry_after = retry_after
 
 
 class UniFiValidationError(UniFiError):
