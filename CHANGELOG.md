@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Retry idempotent `GET` requests (both JSON and binary reads) at most once after transient HTTP `502`, `503`, or `504` gateway responses using 250–750 ms jitter (or a valid `Retry-After` up to 5 seconds), sharing the single retry attempt budget with `429` handling without deferring the shared request budget (#121).
+
+### Fixed
+
+- Decode valid JSON object/array payloads returned on `2xx` responses with mismatched `Content-Type` headers, distinguish malformed/truncated JSON from non-JSON HTML responses (preserving `json.JSONDecodeError` as the exception cause and warning even on `expected_unsupported` endpoints), omit raw paths, redirect targets, and response bodies from parse-failure diagnostics in favor of safe route labels and media-family metadata, and suppress response body logging on `ClientsEndpoint.get_active_legacy` (#122).
+
 ## [3.5.0] - 2026-12-03
 
 ### Added

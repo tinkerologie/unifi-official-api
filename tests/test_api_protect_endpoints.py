@@ -457,8 +457,14 @@ async def test_cameras_get_snapshot_error_mapping(
     status: int,
     body: dict[str, str] | None,
     expected: type[UniFiResponseError | UniFiAuthenticationError],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An HTTP error answer to a snapshot is a response error, never a connection error."""
+
+    async def _no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("unifi_official_api.base.asyncio.sleep", _no_sleep)
     client, session, _ = make_client(
         status=status,
         json_data=body,
@@ -475,7 +481,7 @@ async def test_cameras_get_snapshot_error_mapping(
     # The message names the status only; the console's body stays out of it.
     assert "package camera" not in err.message
     assert "package camera" not in str(err)
-    assert session.get.call_count == (2 if status == 429 else 1)
+    assert session.get.call_count == (2 if status in {429, 503} else 1)
 
 
 @pytest.mark.asyncio

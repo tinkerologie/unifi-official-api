@@ -448,9 +448,15 @@ async def test_401_and_403_non_html_raise_authentication_error_without_leakage(
 async def test_http_error_statuses_delegate_to_standard_exceptions(
     status: int,
     expected_exc: type[Exception],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """404, 429, and 5xx responses map to the standard library exception hierarchy."""
     base_url = "https://192.168.1.50"
+
+    async def _no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("unifi_official_api.base.asyncio.sleep", _no_sleep)
 
     async with aiohttp.ClientSession() as session:
         with aioresponses() as mocked:
@@ -458,6 +464,7 @@ async def test_http_error_statuses_delegate_to_standard_exceptions(
                 f"{base_url}{DRIVE_SYSTEM_PATH}",
                 status=status,
                 body="error",
+                repeat=True,
             )
             async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key="test-key"),

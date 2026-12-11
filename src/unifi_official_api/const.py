@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from http import HTTPStatus
 from typing import Final
 
 from ._version import __version__
@@ -147,6 +148,19 @@ RATE_LIMIT_WINDOW_MARGIN: Final[float] = 0.1
 # the caller as before, so a request never blocks for a minute.
 RATE_LIMIT_MAX_RETRY_AFTER: Final[int] = 5
 
+# Transient gateway errors on idempotent GET requests are retried at most once
+# after a short jittered delay (or Retry-After when within the cap).
+GATEWAY_RETRY_STATUSES: Final[frozenset[int]] = frozenset(
+    {
+        HTTPStatus.BAD_GATEWAY,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        HTTPStatus.GATEWAY_TIMEOUT,
+    }
+)
+GATEWAY_RETRY_MAX_RETRY_AFTER: Final[float] = 5.0
+GATEWAY_RETRY_JITTER_MIN: Final[float] = 0.25
+GATEWAY_RETRY_JITTER_MAX: Final[float] = 0.75
+
 # User agent - uses version from single source of truth
 USER_AGENT: Final[str] = f"unifi-official-api/{__version__}"
 
@@ -184,6 +198,10 @@ __all__ = [
     "ENDPOINT_TRAFFIC_ROUTES",
     "ENDPOINT_TRAFFIC_RULES",
     "ENDPOINT_VPN_CONNECTIONS",
+    "GATEWAY_RETRY_JITTER_MAX",
+    "GATEWAY_RETRY_JITTER_MIN",
+    "GATEWAY_RETRY_MAX_RETRY_AFTER",
+    "GATEWAY_RETRY_STATUSES",
     "HEADER_ACCEPT",
     "HEADER_API_KEY",
     "HEADER_CONTENT_TYPE",

@@ -149,7 +149,7 @@ class ClientsEndpoint:
 
         """
         path = self._client.build_legacy_api_path(site_name, "/stat/sta")
-        response = await self._client._get(path)
+        response = await self._client._get(path, log_body=False)
 
         if response is None:
             return []

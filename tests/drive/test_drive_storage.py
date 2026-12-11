@@ -552,6 +552,7 @@ async def test_get_storage_propagates_proxy_and_http_errors() -> None:
             )
             mocked.get(f"{base_url}{STORAGE_PATH}", status=401, payload={"error": "unauthorized"})
             mocked.get(f"{base_url}{STORAGE_PATH}", status=503, body="unavailable")
+            mocked.get(f"{base_url}{STORAGE_PATH}", status=503, body="unavailable")
 
             async with UniFiDriveClient(
                 auth=ApiKeyAuth(api_key=api_key),

@@ -6,9 +6,11 @@ import asyncio
 import json
 import logging
 import math
+import random
 import re
 import time
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
@@ -25,6 +27,10 @@ from .const import (
     DEFAULT_CONNECT_TIMEOUT,
     DEFAULT_RATE_LIMIT_RETRY_AFTER,
     DEFAULT_TIMEOUT,
+    GATEWAY_RETRY_JITTER_MAX,
+    GATEWAY_RETRY_JITTER_MIN,
+    GATEWAY_RETRY_MAX_RETRY_AFTER,
+    GATEWAY_RETRY_STATUSES,
     HEADER_ACCEPT,
     HEADER_CONTENT_TYPE,
     HEADER_USER_AGENT,
@@ -43,7 +49,7 @@ from .exceptions import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable
 
     from .access.auth import AccessTokenAuth
 
@@ -120,21 +126,29 @@ def _redact(text: str) -> str:
     return json.dumps(_redact_json(value))
 
 
-def _retry_after_seconds(value: str | None) -> int:
-    """Parse a Retry-After delay or HTTP date, with a safe fallback."""
+def _parse_optional_retry_after_seconds(value: str | None) -> float | None:
+    """Parse an optional Retry-After delay or HTTP date, returning None if absent/invalid."""
     if not value:
-        return DEFAULT_RATE_LIMIT_RETRY_AFTER
+        return None
     try:
         seconds = float(value)
     except ValueError:
         try:
             deadline = parsedate_to_datetime(value)
         except TypeError, ValueError:
-            return DEFAULT_RATE_LIMIT_RETRY_AFTER
+            return None
         if deadline.tzinfo is None:
             deadline = deadline.replace(tzinfo=UTC)
         seconds = (deadline - datetime.now(UTC)).total_seconds()
     if not math.isfinite(seconds):
+        return None
+    return max(0.0, seconds)
+
+
+def _retry_after_seconds(value: str | None) -> int:
+    """Parse a Retry-After delay or HTTP date, with a safe fallback."""
+    seconds = _parse_optional_retry_after_seconds(value)
+    if seconds is None:
         return DEFAULT_RATE_LIMIT_RETRY_AFTER
     return max(0, math.ceil(seconds))
 
@@ -147,6 +161,303 @@ def parse_retry_after(headers: Mapping[str, str]) -> int:
     to DEFAULT_RATE_LIMIT_RETRY_AFTER when the header is missing or invalid.
     """
     return _retry_after_seconds(headers.get("Retry-After"))
+
+
+def parse_optional_retry_after(headers: Mapping[str, str]) -> float | None:
+    """Return an optional Retry-After delay in seconds, or None if missing/invalid."""
+    return _parse_optional_retry_after_seconds(headers.get("Retry-After"))
+
+
+_ROUTE_PREFIXES: Final[tuple[tuple[str | None, ...], ...]] = (
+    ("proxy", "network", "v2", "api", "site", None),
+    ("proxy", "network", "v2", "api"),
+    ("proxy", "network", "api", "s", None),
+    ("proxy", "network", "api"),
+    ("proxy", "network", "integration", "v1"),
+    ("proxy", "protect", "integration", "v1"),
+    ("proxy", "innerspace", "integration", "v1"),
+    ("proxy", "drive", "api", "v2"),
+    ("network", "v2", "api", "site", None),
+    ("network", "v2", "api"),
+    ("network", "api", "s", None),
+    ("network", "api"),
+    ("network", "integration", "v1"),
+    ("protect", "integration", "v1"),
+    ("innerspace", "integration", "v1"),
+    ("drive", "api", "v2"),
+    ("api", "v1", "developer"),
+    ("v2", "api", "site", None),
+    ("v2", "api"),
+    ("api", "s", None),
+    ("v1", "carrier"),
+    ("v1", "mobility"),
+    ("s", None),
+    ("site", None),
+    ("api",),
+    ("v1",),
+)
+
+# Exact positional route templates: None matches a single dynamic identifier
+# segment without copying it; static labels are always compile-time constants.
+_ROUTE_TEMPLATES: Final[tuple[tuple[tuple[str | None, ...], str], ...]] = (
+    # Network Integration API v1
+    (("info",), "info"),
+    (("sites",), "sites"),
+    (("pending-devices",), "pending-devices"),
+    (("countries",), "countries"),
+    (("dpi", "categories"), "dpi/categories"),
+    (("dpi", "applications"), "dpi/applications"),
+    (("sites", None, "devices"), "sites/devices"),
+    (("sites", None, "devices", None), "sites/devices"),
+    (("sites", None, "devices", None, "actions"), "devices/actions"),
+    (("sites", None, "devices", None, "statistics", "latest"), "statistics/latest"),
+    (
+        ("sites", None, "devices", None, "interfaces", "ports", None, "actions"),
+        "ports/actions",
+    ),
+    (("sites", None, "clients"), "sites/clients"),
+    (("sites", None, "clients", None), "sites/clients"),
+    (("sites", None, "clients", None, "actions"), "clients/actions"),
+    (("sites", None, "networks"), "sites/networks"),
+    (("sites", None, "networks", None), "sites/networks"),
+    (("sites", None, "networks", None, "references"), "networks/references"),
+    (("sites", None, "wifi", "broadcasts"), "wifi/broadcasts"),
+    (("sites", None, "wifi", "broadcasts", None), "wifi/broadcasts"),
+    (("sites", None, "firewall", "zones"), "firewall/zones"),
+    (("sites", None, "firewall", "zones", None), "firewall/zones"),
+    (("sites", None, "firewall", "policies"), "firewall/policies"),
+    (("sites", None, "firewall", "policies", None), "firewall/policies"),
+    (("sites", None, "acl-rules"), "sites/acl-rules"),
+    (("sites", None, "acl-rules", None), "sites/acl-rules"),
+    (("sites", None, "dns", "policies"), "dns/policies"),
+    (("sites", None, "dns", "policies", None), "dns/policies"),
+    (("sites", None, "hotspot", "vouchers"), "hotspot/vouchers"),
+    (("sites", None, "hotspot", "vouchers", None), "hotspot/vouchers"),
+    (("sites", None, "switching", "lags"), "switching/lags"),
+    (("sites", None, "switching", "lags", None), "switching/lags"),
+    (("sites", None, "switching", "mc-lag-domains"), "switching/mc-lag-domains"),
+    (("sites", None, "switching", "mc-lag-domains", None), "switching/mc-lag-domains"),
+    (("sites", None, "switching", "switch-stacks"), "switching/switch-stacks"),
+    (("sites", None, "switching", "switch-stacks", None), "switching/switch-stacks"),
+    (("sites", None, "traffic-matching-lists"), "sites/traffic-matching-lists"),
+    (("sites", None, "traffic-matching-lists", None), "sites/traffic-matching-lists"),
+    (("sites", None, "vpn", "servers"), "vpn/servers"),
+    (("sites", None, "vpn", "site-to-site-tunnels"), "vpn/site-to-site-tunnels"),
+    (("sites", None, "wans"), "sites/wans"),
+    (("sites", None, "radius", "profiles"), "radius/profiles"),
+    (("sites", None, "device-tags"), "sites/device-tags"),
+    # Network Legacy & v2 API
+    (("self", "sites"), "self/sites"),
+    (("stat", "sta"), "stat/sta"),
+    (("stat", "alluser"), "stat/alluser"),
+    (("stat", "device"), "stat/device"),
+    (("stat", "device", None), "stat/device"),
+    (("stat", "report", None), "stat/report"),
+    (("cmd", "stamgr"), "cmd/stamgr"),
+    (("rest", "device", None), "rest/device"),
+    (("rest", "wlanconf"), "rest/wlanconf"),
+    (("rest", "networkconf"), "rest/networkconf"),
+    (("rest", "networkconf", None), "rest/networkconf"),
+    (("rest", "portforward"), "rest/portforward"),
+    (("rest", "portforward", None), "rest/portforward"),
+    (("rest", "routing"), "rest/routing"),
+    (("rest", "routing", None), "rest/routing"),
+    (("trafficroutes",), "trafficroutes"),
+    (("trafficroutes", None), "trafficroutes"),
+    (("trafficrules",), "trafficrules"),
+    (("trafficrules", None), "trafficrules"),
+    (("nat",), "nat"),
+    (("nat", None), "nat"),
+    (("vpn", "connections"), "vpn/connections"),
+    (("stats", "source"), "stats/source"),
+    (("stats", "recent", "series"), "recent/series"),
+    # Protect Integration API
+    (("meta", "info"), "meta/info"),
+    (("nvrs",), "nvrs"),
+    (("cameras",), "cameras"),
+    (("cameras", None), "cameras"),
+    (("cameras", None, "snapshot"), "cameras/snapshot"),
+    (("cameras", None, "rtsps-stream"), "cameras/rtsps-stream"),
+    (("cameras", None, "talkback-session"), "cameras/talkback-session"),
+    (("cameras", None, "disable-mic-permanently"), "cameras/disable-mic-permanently"),
+    (("cameras", None, "ptz", "goto", None), "ptz/goto"),
+    (("cameras", None, "ptz", "patrol", "start", None), "patrol/start"),
+    (("cameras", None, "ptz", "patrol", "stop"), "patrol/stop"),
+    (("lights",), "lights"),
+    (("lights", None), "lights"),
+    (("sensors",), "sensors"),
+    (("sensors", None), "sensors"),
+    (("chimes",), "chimes"),
+    (("chimes", None), "chimes"),
+    (("viewers",), "viewers"),
+    (("viewers", None), "viewers"),
+    (("liveviews",), "liveviews"),
+    (("liveviews", None), "liveviews"),
+    (("bridges",), "bridges"),
+    (("bridges", None), "bridges"),
+    (("fobs",), "fobs"),
+    (("fobs", None), "fobs"),
+    (("link-stations",), "link-stations"),
+    (("link-stations", None), "link-stations"),
+    (("relays",), "relays"),
+    (("relays", None), "relays"),
+    (("relays", None, "outputs", None, "activate"), "outputs/activate"),
+    (("sirens",), "sirens"),
+    (("sirens", None), "sirens"),
+    (("sirens", None, "play"), "sirens/play"),
+    (("sirens", None, "stop"), "sirens/stop"),
+    (("sirens", None, "test-sound"), "sirens/test-sound"),
+    (("speakers",), "speakers"),
+    (("speakers", None), "speakers"),
+    (("speakers", None, "test-sound"), "speakers/test-sound"),
+    (("speakers", None, "stop-siren"), "speakers/stop-siren"),
+    (("alarm-hubs",), "alarm-hubs"),
+    (("alarm-hubs", None), "alarm-hubs"),
+    (("alarm-hubs", None, "outputs", None, "trigger"), "outputs/trigger"),
+    (("alarm-manager", "webhook", None), "alarm-manager/webhook"),
+    (("arm-profiles",), "arm-profiles"),
+    (("arm-profiles", None), "arm-profiles"),
+    (("external", "arm-profiles"), "external/arm-profiles"),
+    (("external", "arm-profiles", None), "external/arm-profiles"),
+    (("external", "arm-profiles", None, "actions", None), "arm-profiles/actions"),
+    (("pos", "cameras", None, "transactions"), "cameras/transactions"),
+    (("files", None), "files"),
+    (("ulp-users",), "ulp-users"),
+    (("ulp-users", None), "ulp-users"),
+    (("users",), "users"),
+    (("users", None), "users"),
+    (("subscribe", None), "subscribe"),
+    # Access Developer API
+    (("devices",), "devices"),
+    (("devices", "notifications"), "devices/notifications"),
+    (("doors",), "doors"),
+    (("doors", None), "doors"),
+    (("doors", None, "unlock"), "doors/unlock"),
+    (("doors", None, "lock_rule"), "doors/lock_rule"),
+    (("doors", "settings", "emergency"), "settings/emergency"),
+    (("users", None, "pin_codes"), "users/pin_codes"),
+    (("webhooks", "endpoints"), "webhooks/endpoints"),
+    (("webhooks", "endpoints", None), "webhooks/endpoints"),
+    # Drive API
+    (("system",), "system"),
+    (("storage",), "storage"),
+    (("systems", "device-info"), "systems/device-info"),
+    (("systems", "network-io"), "systems/network-io"),
+    (("systems", "fan-control"), "systems/fan-control"),
+    # InnerSpace API
+    (("project",), "project"),
+    (("assets", None, None), "assets"),
+    # Carrier Fabric API
+    (("service-plans",), "service-plans"),
+    (("service-plans", None), "service-plans"),
+    (("subscribers",), "subscribers"),
+    (("subscribers", None), "subscribers"),
+    (("subscribers", None, "suspend"), "subscribers/suspend"),
+    (("subscribers", None, "resume"), "subscribers/resume"),
+    (("subscribers", None, "host"), "subscribers/host"),
+    (("subscribers", None, "plan"), "subscribers/plan"),
+    # Mobility API
+    (("workspaces",), "workspaces"),
+    (("workspaces", None, "admins"), "workspaces/admins"),
+    (("workspaces", None, "devices"), "workspaces/devices"),
+    (("workspaces", None, "devices", None), "workspaces/devices"),
+    (("workspaces", None, "devices", None, "network"), "devices/network"),
+    (("workspaces", None, "devices", None, "wireless"), "devices/wireless"),
+    (("workspaces", None, "devices", None, "clients"), "devices/clients"),
+    # Site Manager API
+    (("hosts",), "hosts"),
+    (("hosts", None), "hosts"),
+    (("isp-metrics", None), "isp-metrics"),
+    (("isp-metrics", None, "query"), "isp-metrics/query"),
+    (("sd-wan-configs",), "sd-wan-configs"),
+    (("sd-wan-configs", None), "sd-wan-configs"),
+    (("sd-wan-configs", None, "status"), "sd-wan-configs/status"),
+)
+
+
+def _group_route_templates() -> dict[int, tuple[tuple[tuple[str | None, ...], str], ...]]:
+    """Index positional route templates by segment length."""
+    grouped: dict[int, list[tuple[tuple[str | None, ...], str]]] = {}
+    for pattern, label in _ROUTE_TEMPLATES:
+        grouped.setdefault(len(pattern), []).append((pattern, label))
+    return {length: tuple(items) for length, items in grouped.items()}
+
+
+_ROUTE_TEMPLATES_BY_LEN: Final[dict[int, tuple[tuple[tuple[str | None, ...], str], ...]]] = (
+    _group_route_templates()
+)
+
+
+def _match_segments(
+    segments: tuple[str, ...],
+    pattern: tuple[str | None, ...],
+) -> bool:
+    """Return True if segments match pattern by exact position (None = wildcard)."""
+    return all(
+        expected is None or actual == expected
+        for actual, expected in zip(segments, pattern, strict=True)
+    )
+
+
+def _media_family(response: aiohttp.ClientResponse) -> str:
+    """Classify response Content-Type into a fixed, safe media-family label."""
+    headers = getattr(response, "headers", None)
+    raw = headers.get(HEADER_CONTENT_TYPE) if isinstance(headers, Mapping) else None
+    if not isinstance(raw, str) or not raw.strip():
+        raw_ct = getattr(response, "content_type", None)
+        raw = raw_ct if isinstance(raw_ct, str) else ""
+    media = raw.split(";", 1)[0].strip().lower()
+    if not media:
+        return "unknown"
+    if media == CONTENT_TYPE_JSON or media.endswith("+json"):
+        return "json"
+    if media in {"text/html", "application/xhtml+xml"}:
+        return "html"
+    if media in {"application/xml", "text/xml"} or media.endswith("+xml"):
+        return "xml"
+    if media.startswith("text/"):
+        return "text"
+    if media == "application/octet-stream" or media.startswith(("image/", "audio/", "video/")):
+        return "binary"
+    return "other"
+
+
+def _route_label(path: str | None) -> str:
+    """Derive a static route label (e.g. 'stat/sta') via positional template matching."""
+    if not isinstance(path, str) or not path:
+        return "unknown"
+    clean_path = path.split("?", 1)[0]
+    segments = tuple(seg.lower() for seg in clean_path.split("/") if seg)
+    if not segments:
+        return "unknown"
+    if len(segments) >= 4 and segments[:3] == ("v1", "connector", "consoles"):
+        segments = segments[4:]
+    for prefix in _ROUTE_PREFIXES:
+        prefix_len = len(prefix)
+        if len(segments) >= prefix_len and _match_segments(segments[:prefix_len], prefix):
+            segments = segments[prefix_len:]
+            break
+    if segments[:1] == ("v1",):
+        segments = segments[1:]
+    for pattern, label in _ROUTE_TEMPLATES_BY_LEN.get(len(segments), ()):
+        if _match_segments(segments, pattern):
+            return label
+    return "unknown"
+
+
+def _normalize_json_prefix(text: str) -> str:
+    """Strip leading UTF-8 BOM and ASCII whitespace once for JSON inspection/decoding."""
+    return text.lstrip("\ufeff \t\r\n")
+
+
+def _looks_like_json_container(normalized: str) -> bool:
+    """Return True if normalized text begins with a JSON object or array."""
+    return normalized.startswith(("{", "["))
+
+
+def _gateway_retry_jitter() -> float:
+    """Return uniform backoff jitter for transient gateway retries."""
+    return random.uniform(GATEWAY_RETRY_JITTER_MIN, GATEWAY_RETRY_JITTER_MAX)  # nosec B311
 
 
 def _rate_limit_cooldown(retry_after: float | None) -> float:
@@ -394,13 +705,14 @@ class BaseUniFiClient(ABC):
         if self._rate_limiter is not None:
             self._rate_limiter.defer(_rate_limit_cooldown(retry_after))
 
-    async def _retry_once_after_rate_limit(
+    async def _retry_once(
         self,
         send: Callable[[], Awaitable[_T]],
+        method: str,
         description: str,
     ) -> _T:
         """
-        Run `send`, retrying it once after a short-lived 429.
+        Run `send` with one shared retry budget across 429 and transient GET 5xx.
 
         Rate-limited APIs are paced by `_throttle`, so a 429 means another
         consumer of the same API key drained the allowance. A rejected
@@ -411,21 +723,46 @@ class BaseUniFiClient(ABC):
         just refused. A long or missing Retry-After is raised to the caller
         without a retry.
 
+        Idempotent GET requests also retry at most once after a transient
+        gateway failure (502, 503, 504) using uniform jitter (250-750 ms) or
+        a valid `Retry-After` up to 5 seconds, without deferring the shared
+        request budget. Any mixed 429/5xx sequence shares the single retry
+        budget (at most two sends total).
+
         Raises:
             UniFiRateLimitError: If still rate limited after the retry, or the
                 server asks for a wait longer than RATE_LIMIT_MAX_RETRY_AFTER.
+            UniFiResponseError: If a gateway error is not eligible for retry,
+                its Retry-After exceeds GATEWAY_RETRY_MAX_RETRY_AFTER, or the
+                retry attempt also fails.
 
         """
-        if self._rate_limiter is None:
-            return await send()
+        is_get = method.upper() == "GET"
         try:
             return await send()
         except UniFiRateLimitError as err:
+            if self._rate_limiter is None:
+                raise
             retry_after = err.retry_after
             self._defer_after_rate_limit(retry_after)
             if retry_after is None or retry_after > RATE_LIMIT_MAX_RETRY_AFTER:
                 raise
             _LOGGER.debug("Rate limited on %s, retrying in %ss", description, retry_after)
+        except UniFiResponseError as err:
+            if not is_get or err.status_code not in GATEWAY_RETRY_STATUSES:
+                raise
+            retry_after = err.retry_after
+            if retry_after is not None and retry_after > GATEWAY_RETRY_MAX_RETRY_AFTER:
+                raise
+            jitter = _gateway_retry_jitter()
+            delay = max(retry_after, jitter) if retry_after is not None else jitter
+            _LOGGER.debug(
+                "Transient gateway error (%s) on %s, retrying in %.3fs",
+                err.status_code,
+                description,
+                delay,
+            )
+            await asyncio.sleep(delay)
         try:
             return await send()
         except UniFiRateLimitError as err:
@@ -445,16 +782,16 @@ class BaseUniFiClient(ABC):
         log_body: bool = True,
     ) -> dict[str, Any] | list[Any] | None:
         """
-        Make an HTTP request, retrying once after a short-lived 429.
+        Make an HTTP request, retrying once after a short-lived 429 or GET 502/503/504.
 
-        See `_retry_once_after_rate_limit`.
+        See `_retry_once`.
 
         Raises:
             UniFiRateLimitError: If still rate limited after the retry, or the
                 server asks for a wait longer than RATE_LIMIT_MAX_RETRY_AFTER.
 
         """
-        return await self._retry_once_after_rate_limit(
+        return await self._retry_once(
             lambda: self._request_once(
                 method,
                 path,
@@ -465,7 +802,8 @@ class BaseUniFiClient(ABC):
                 expected_unsupported=expected_unsupported,
                 log_body=log_body,
             ),
-            f"{method} {path}",
+            method,
+            f"{method} {_route_label(path)}",
         )
 
     async def _request_once(
@@ -527,7 +865,7 @@ class BaseUniFiClient(ABC):
         _LOGGER.debug(
             "Making %s request to %s",
             method,
-            url,
+            _route_label(path),
         )
 
         request_options = self._request_options()
@@ -565,6 +903,21 @@ class BaseUniFiClient(ABC):
         """Return a bounded, credential-redacted response excerpt for logs."""
         return _redact(response_text)[:limit] if response_text else "empty"
 
+    def _log_debug_response_body(self, status: int, response_text: str, *, log_body: bool) -> None:
+        """Log bounded redacted response body at DEBUG for non-parse-failure outcomes."""
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            # Retain the override used by clients that omit response bodies.
+            redacted_body = (
+                self._response_log_text(response_text, limit=500)
+                if log_body
+                else f"<body omitted, {len(response_text.encode('utf-8'))} bytes>"
+            )
+            _LOGGER.debug(
+                "Response status: %s, body: %s",
+                status,
+                redacted_body,
+            )
+
     async def _handle_response(
         self,
         response: aiohttp.ClientResponse,
@@ -596,100 +949,135 @@ class BaseUniFiClient(ABC):
         status = response.status
         response_text = await response.text()
 
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            # Retain the override used by clients that omit response bodies.
-            redacted_body = (
-                self._response_log_text(response_text, limit=500)
-                if log_body
-                else f"<body omitted, {len(response_text.encode('utf-8'))} bytes>"
-            )
-            _LOGGER.debug(
-                "Response status: %s, body: %s",
-                status,
-                redacted_body,
-            )
-
-        if status == HTTPStatus.UNAUTHORIZED:
-            raise UniFiAuthenticationError(
-                "Authentication failed. Check your API key.", status_code=status
-            )
-
-        if status == HTTPStatus.FORBIDDEN:
-            raise UniFiAuthenticationError(
-                "Access forbidden. Check your API key permissions.",
-                status_code=status,
-            )
-
-        if status == HTTPStatus.NOT_FOUND:
-            raise UniFiNotFoundError(
-                "Resource not found",
-                status_code=status,
-                response_body=response_text,
-            )
-
-        if status == HTTPStatus.TOO_MANY_REQUESTS:
-            raise UniFiRateLimitError(
-                "Rate limited by API",
-                status_code=status,
-                response_body=response_text,
-                retry_after=parse_retry_after(response.headers),
-            )
-
         if status >= HTTPStatus.BAD_REQUEST:
+            self._log_debug_response_body(status, response_text, log_body=log_body)
+            if status == HTTPStatus.UNAUTHORIZED:
+                raise UniFiAuthenticationError(
+                    "Authentication failed. Check your API key.", status_code=status
+                )
+
+            if status == HTTPStatus.FORBIDDEN:
+                raise UniFiAuthenticationError(
+                    "Access forbidden. Check your API key permissions.",
+                    status_code=status,
+                )
+
+            if status == HTTPStatus.NOT_FOUND:
+                raise UniFiNotFoundError(
+                    "Resource not found",
+                    status_code=status,
+                    response_body=response_text,
+                )
+
+            if status == HTTPStatus.TOO_MANY_REQUESTS:
+                raise UniFiRateLimitError(
+                    "Rate limited by API",
+                    status_code=status,
+                    response_body=response_text,
+                    retry_after=parse_retry_after(response.headers),
+                )
+
             message = f"API error (status {status})"
+            retry_after = (
+                parse_optional_retry_after(response.headers)
+                if status in GATEWAY_RETRY_STATUSES
+                else None
+            )
             raise UniFiResponseError(
                 message,
                 status_code=status,
                 response_body=response_text,
+                retry_after=retry_after,
             )
 
         if not response_text:
+            self._log_debug_response_body(status, response_text, log_body=log_body)
             return None
+
+        parse_error: Exception
+        failure_category: str
+        route_label = _route_label(
+            request_path if request_path is not None else getattr(response.url, "path", None)
+        )
+        media_family = _media_family(response)
+        normalized = _normalize_json_prefix(response_text)
+        is_2xx = HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES
 
         try:
             data: dict[str, Any] | list[Any] = await response.json()
+            self._log_debug_response_body(status, response_text, log_body=log_body)
             return data
-        except (ValueError, aiohttp.ContentTypeError) as err:
-            # A 2xx status with a non-JSON body (e.g. an HTML login page from
-            # a proxy/console that considers the request unauthenticated) is
-            # not a successful empty response.
-            redacted_response = (
-                self._response_log_text(response_text, limit=200)
-                if log_body
-                else f"<body omitted, {len(response_text.encode('utf-8'))} bytes>"
-            )
-            expected_path = (
-                self._build_url(request_path).path
-                if request_path is not None
-                else response.url.path
-            )
-            history = getattr(response, "history", ())
-            is_unredirected = isinstance(history, (tuple, list)) and len(history) == 0
-            if expected_unsupported and is_unredirected and response.url.path == expected_path:
-                _LOGGER.debug(
-                    "Expected unsupported-endpoint non-JSON response for %s %s: %s",
-                    response.method,
-                    response.url.path,
-                    redacted_response,
-                )
+        except aiohttp.ContentTypeError as err:
+            if is_2xx and _looks_like_json_container(normalized):
+                try:
+                    decoded: dict[str, Any] | list[Any] = json.loads(normalized)
+                except json.JSONDecodeError as json_err:
+                    parse_error = json_err
+                    failure_category = "malformed_json"
+                else:
+                    self._log_debug_response_body(status, response_text, log_body=log_body)
+                    _LOGGER.debug(
+                        "Decoded mislabeled JSON response for %s %s (status=%s, media=%s)",
+                        response.method,
+                        route_label,
+                        status,
+                        media_family,
+                    )
+                    return decoded
             else:
-                # Log the request path: without it this warning names only the
-                # body, so a console returning an HTML page on one of several
-                # polled endpoints cannot be attributed to the endpoint that
-                # actually failed. `url.path` deliberately omits the query
-                # string, which can carry credentials.
-                _LOGGER.warning(
-                    "Response is not JSON for %s %s: %s",
-                    response.method,
-                    response.url.path,
-                    redacted_response,
+                parse_error = err
+                failure_category = "non_json"
+        except ValueError as err:
+            parse_error = err
+            is_html = media_family == "html" or normalized.startswith("<")
+            failure_category = (
+                "malformed_json"
+                if (
+                    _looks_like_json_container(normalized)
+                    or (isinstance(err, json.JSONDecodeError) and not is_html)
                 )
-            msg = f"API returned non-JSON response (status {status})"
-            raise UniFiResponseError(
-                msg,
-                status_code=status,
-                response_body=response_text,
-            ) from err
+                else "non_json"
+            )
+
+        # A 2xx status with a non-JSON or malformed JSON body (e.g. an HTML
+        # login page or a truncated proxy response) is not a successful empty
+        # response. Malformed JSON always warrants WARNING even on optional
+        # endpoints; expected unredirected HTML/non-JSON drops to DEBUG.
+        expected_path = (
+            self._build_url(request_path).path if request_path is not None else response.url.path
+        )
+        history = getattr(response, "history", ())
+        is_unredirected = isinstance(history, (tuple, list)) and len(history) == 0
+        if (
+            failure_category == "non_json"
+            and expected_unsupported
+            and is_unredirected
+            and response.url.path == expected_path
+        ):
+            _LOGGER.debug(
+                "Expected unsupported-endpoint non-JSON response for %s %s "
+                "(status=%s, media=%s, reason=%s)",
+                response.method,
+                route_label,
+                status,
+                media_family,
+                failure_category,
+            )
+        else:
+            _LOGGER.warning(
+                "Response is not JSON for %s %s (status=%s, media=%s, reason=%s)",
+                response.method,
+                route_label,
+                status,
+                media_family,
+                failure_category,
+            )
+        msg = f"API returned non-JSON response (status {status})"
+        raise UniFiResponseError(
+            msg,
+            status_code=status,
+            response_body=response_text,
+        ) from parse_error
 
     async def _get(
         self,
@@ -849,8 +1237,8 @@ class BaseUniFiClient(ABC):
         Returns:
             Tuple of (binary_content, content_type).
 
-        A 429 is waited out and retried once, like the JSON requests: see
-        `_retry_once_after_rate_limit`.
+        A 429 or transient gateway error (502, 503, 504) is retried at most
+        once, like JSON GET requests: see `_retry_once`.
 
         Raises:
             UniFiAuthenticationError: If authentication fails.
@@ -861,9 +1249,10 @@ class BaseUniFiClient(ABC):
             UniFiTimeoutError: If request times out.
 
         """
-        return await self._retry_once_after_rate_limit(
+        return await self._retry_once(
             lambda: self._get_binary_once(path, params=params),
-            f"GET {path}",
+            "GET",
+            f"GET {_route_label(path)}",
         )
 
     async def _get_binary_once(
@@ -894,7 +1283,7 @@ class BaseUniFiClient(ABC):
 
         _LOGGER.debug(
             "Making binary GET request to %s",
-            url,
+            _route_label(path),
         )
 
         request_options = self._request_options()
@@ -931,10 +1320,16 @@ class BaseUniFiClient(ABC):
                             retry_after=parse_retry_after(response.headers),
                         )
                     msg = f"API error (status {status})"
+                    retry_after = (
+                        parse_optional_retry_after(response.headers)
+                        if status in GATEWAY_RETRY_STATUSES
+                        else None
+                    )
                     raise UniFiResponseError(
                         msg,
                         status_code=status,
                         response_body=text,
+                        retry_after=retry_after,
                     )
 
                 data = await response.read()
