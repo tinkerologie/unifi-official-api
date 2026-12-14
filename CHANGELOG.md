@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-14
+
 ### Added
 
 - Add `UniFiNetworkClient.speedtest` (`SpeedtestEndpoint`) with `get_history(site_name)` for per-WAN v2 speedtest history (`GET /v2/api/site/{site}/speedtest`) and `trigger(site_name, device_mac, *, interface_name=None)` supporting whole-gateway `cmd/devmgr` speedtests and a 3-endpoint targeted per-WAN fallback chain across local and remote Site Manager connector connections (#125, #126).
