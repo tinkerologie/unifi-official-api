@@ -68,6 +68,14 @@ ruff format src/ tests/
 pre-commit run --all-files
 ```
 
+In a git worktree whose `.venv` symlinks to the parent repo's editable install, prefix pytest with `PYTHONPATH=src`:
+
+```bash
+PYTHONPATH=src .venv/bin/pytest
+```
+
+This ensures pytest imports the worktree's `src/` instead of the parent checkout's `.pth` target.
+
 ## Architecture Rules
 
 ### Client Structure
