@@ -88,6 +88,26 @@ class UniFiResponseError(UniFiError):
         return f"{self.__class__.__name__}(status={self.status_code})"
 
 
+class UniFiAPIError(UniFiResponseError):
+    """Raised when a UniFi Classic API returns an error envelope (meta.rc == 'error')."""
+
+    def __init__(
+        self,
+        message: str = "UniFi API error",
+        status_code: int = 200,
+        response_body: str | None = None,
+        *,
+        api_error_code: str | None = None,
+    ) -> None:
+        """Initialize Classic API error with default status 200."""
+        super().__init__(
+            message,
+            status_code=status_code,
+            response_body=response_body,
+            api_error_code=api_error_code,
+        )
+
+
 class UniFiNotFoundError(UniFiResponseError):
     """Raised when a resource is not found (404)."""
 

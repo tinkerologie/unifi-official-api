@@ -15,6 +15,7 @@ from .reports import ReportsEndpoint
 from .resources import ResourcesEndpoint
 from .routes import RoutesEndpoint
 from .sites import SitesEndpoint
+from .speedtest import SpeedtestEndpoint
 from .stacks import StacksEndpoint
 from .static_routes import StaticRoutesEndpoint
 from .stats import StatsEndpoint
@@ -39,6 +40,7 @@ __all__ = [
     "ResourcesEndpoint",
     "RoutesEndpoint",
     "SitesEndpoint",
+    "SpeedtestEndpoint",
     "StacksEndpoint",
     "StaticRoutesEndpoint",
     "StatsEndpoint",

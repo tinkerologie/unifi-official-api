@@ -40,6 +40,7 @@ from .const import (
     USER_AGENT,
 )
 from .exceptions import (
+    UniFiAPIError,
     UniFiAuthenticationError,
     UniFiConnectionError,
     UniFiNotFoundError,
@@ -254,6 +255,8 @@ _ROUTE_TEMPLATES: Final[tuple[tuple[tuple[str | None, ...], str], ...]] = (
     (("stat", "device", None), "stat/device"),
     (("stat", "report", None), "stat/report"),
     (("cmd", "stamgr"), "cmd/stamgr"),
+    (("cmd", "devmgr"), "cmd/devmgr"),
+    (("cmd", "devmgr", "speedtest"), "cmd/devmgr/speedtest"),
     (("rest", "device", None), "rest/device"),
     (("rest", "wlanconf"), "rest/wlanconf"),
     (("rest", "networkconf"), "rest/networkconf"),
@@ -269,6 +272,7 @@ _ROUTE_TEMPLATES: Final[tuple[tuple[tuple[str | None, ...], str], ...]] = (
     (("nat",), "nat"),
     (("nat", None), "nat"),
     (("vpn", "connections"), "vpn/connections"),
+    (("speedtest",), "speedtest"),
     (("stats", "source"), "stats/source"),
     (("stats", "recent", "series"), "recent/series"),
     # Protect Integration API
@@ -465,6 +469,35 @@ def _rate_limit_cooldown(retry_after: float | None) -> float:
     if retry_after is None:
         return RATE_LIMIT_MAX_RETRY_AFTER
     return min(retry_after, RATE_LIMIT_MAX_RETRY_AFTER)
+
+
+def _should_check_classic_meta(route_label: str) -> bool:
+    """Return True for Classic API command and speedtest routes."""
+    return route_label == "speedtest" or route_label.startswith("cmd/")
+
+
+def _check_classic_meta_error(
+    data: dict[str, Any] | list[Any] | None,
+    *,
+    status_code: int,
+) -> None:
+    """Raise UniFiAPIError when a Classic API 2xx payload reports meta.rc == 'error'."""
+    if not isinstance(data, dict):
+        return
+    meta = data.get("meta")
+    if not isinstance(meta, dict):
+        return
+    rc = meta.get("rc")
+    if isinstance(rc, str) and rc.lower() == "error":
+        raw_msg = meta.get("msg")
+        meta_msg = raw_msg.strip() if isinstance(raw_msg, str) and raw_msg.strip() else None
+        message = meta_msg or "UniFi Classic API returned an error"
+        raise UniFiAPIError(
+            message,
+            status_code=status_code,
+            response_body=_redact(json.dumps(meta)),
+            api_error_code=meta_msg,
+        )
 
 
 type _BudgetScope = tuple[str, str, str, str | None]
@@ -1006,6 +1039,8 @@ class BaseUniFiClient(ABC):
         try:
             data: dict[str, Any] | list[Any] = await response.json()
             self._log_debug_response_body(status, response_text, log_body=log_body)
+            if _should_check_classic_meta(route_label):
+                _check_classic_meta_error(data, status_code=status)
             return data
         except aiohttp.ContentTypeError as err:
             if is_2xx and _looks_like_json_container(normalized):
@@ -1023,6 +1058,8 @@ class BaseUniFiClient(ABC):
                         status,
                         media_family,
                     )
+                    if _should_check_classic_meta(route_label):
+                        _check_classic_meta_error(decoded, status_code=status)
                     return decoded
             else:
                 parse_error = err

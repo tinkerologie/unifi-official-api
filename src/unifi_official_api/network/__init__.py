@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .client import UniFiNetworkClient
+from .endpoints import SpeedtestEndpoint
 from .models import (
     DEFAULT_SITE_REPORT_ATTRS,
     SITE_REPORT_INTERVALS,
@@ -27,6 +28,9 @@ from .models import (
     Site,
     SiteHealth,
     SiteReportBucket,
+    SpeedtestResult,
+    SpeedtestTriggerResult,
+    SpeedtestTriggerRoute,
     StaticRoute,
     StatisticsSource,
     StatsSeries,
@@ -62,6 +66,10 @@ __all__ = [
     "Site",
     "SiteHealth",
     "SiteReportBucket",
+    "SpeedtestEndpoint",
+    "SpeedtestResult",
+    "SpeedtestTriggerResult",
+    "SpeedtestTriggerRoute",
     "StatisticsSource",
     "StatsSeries",
     "StatsSeriesBucket",

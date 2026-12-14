@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `UniFiNetworkClient.speedtest` (`SpeedtestEndpoint`) with `get_history(site_name)` for per-WAN v2 speedtest history (`GET /v2/api/site/{site}/speedtest`) and `trigger(site_name, device_mac, *, interface_name=None)` supporting whole-gateway `cmd/devmgr` speedtests and a 3-endpoint targeted per-WAN fallback chain across local and remote Site Manager connector connections (#125, #126).
+- Add typed `SpeedtestResult` and `SpeedtestTriggerResult` Pydantic models normalizing throughput (Mbps), latency (ms), millisecond/second/ISO timestamps, WAN network group, and interface fields with `extra="allow"` forward compatibility (#125, #126).
+- Add `UniFiAPIError` (subclass of `UniFiResponseError`) and detect HTTP 200 Classic API `meta.rc == "error"` envelopes on Classic command and speedtest routes, preserving the controller's `meta.msg` (#125, #126).
+
 ## [3.6.0] - 2026-12-12
 
 ### Added

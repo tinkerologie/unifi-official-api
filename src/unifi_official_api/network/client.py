@@ -33,6 +33,7 @@ from .endpoints import (
     ResourcesEndpoint,
     RoutesEndpoint,
     SitesEndpoint,
+    SpeedtestEndpoint,
     StacksEndpoint,
     StaticRoutesEndpoint,
     StatsEndpoint,
@@ -161,6 +162,7 @@ class UniFiNetworkClient(BaseUniFiClient):
         self._nat_rules = NatRulesEndpoint(self)
         self._static_routes = StaticRoutesEndpoint(self)
         self._reports = ReportsEndpoint(self)
+        self._speedtest = SpeedtestEndpoint(self)
         self._stats = StatsEndpoint(self)
 
     @property
@@ -413,6 +415,11 @@ class UniFiNetworkClient(BaseUniFiClient):
     def reports(self) -> ReportsEndpoint:
         """Access historical site traffic report endpoints."""
         return self._reports
+
+    @property
+    def speedtest(self) -> SpeedtestEndpoint:
+        """Access gateway speedtest history and trigger endpoints."""
+        return self._speedtest
 
     @property
     def stats(self) -> StatsEndpoint:
