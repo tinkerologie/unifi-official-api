@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +36,42 @@ _PERMANENT_AUTH_REJECTION_STATUSES: frozenset[int] = frozenset(
         HTTPStatus.FORBIDDEN,
     }
 )
+_SITE_NAME_RE = re.compile(r"[0-9A-Za-z_-]{1,64}")
+_DEVICE_MAC_RE = re.compile(r"[0-9A-Fa-f][0-9A-Fa-f:.-]{0,63}")
+_INTERFACE_NAME_RE = re.compile(r"[0-9A-Za-z][0-9A-Za-z._:@-]{0,63}")
+
+
+def _validate_site_name(site_name: str) -> str:
+    """Validate a UniFi classic site name against path and query injection."""
+    if not isinstance(site_name, str) or not site_name.strip():
+        msg = "site_name is required"
+        raise ValueError(msg)
+    if not _SITE_NAME_RE.fullmatch(site_name):
+        msg = "Invalid site_name identifier"
+        raise ValueError(msg)
+    return site_name
+
+
+def _validate_device_mac(device_mac: str) -> str:
+    """Validate a bounded gateway MAC address with no control characters."""
+    if not isinstance(device_mac, str) or not device_mac.strip():
+        msg = "device_mac is required"
+        raise ValueError(msg)
+    if not _DEVICE_MAC_RE.fullmatch(device_mac):
+        msg = "Invalid device_mac identifier"
+        raise ValueError(msg)
+    return device_mac
+
+
+def _validate_interface_name(interface_name: str) -> str:
+    """Validate a bounded WAN interface name with no control characters."""
+    if not isinstance(interface_name, str) or not interface_name.strip():
+        msg = "interface_name must be a non-empty string when provided"
+        raise ValueError(msg)
+    if not _INTERFACE_NAME_RE.fullmatch(interface_name):
+        msg = "Invalid interface_name identifier"
+        raise ValueError(msg)
+    return interface_name
 
 
 def _is_permanent_targeted_rejection(
@@ -103,22 +140,26 @@ class SpeedtestEndpoint:
             List of validated ``SpeedtestResult`` models.
 
         Raises:
-            ValueError: If ``site_name`` is blank.
+            ValueError: If ``site_name`` is blank or contains invalid characters.
             UniFiNotFoundError: If the controller returns HTTP 404.
+            UniFiUnsupportedError: If the controller returns HTTP 405.
             UniFiAPIError: If the controller returns HTTP 200 with ``meta.rc == "error"``.
-            UniFiResponseError: If the controller returns HTTP 405, 5xx, or a malformed payload.
+            UniFiResponseError: If the controller returns 5xx or a malformed payload.
             UniFiAuthenticationError: If authentication fails.
             UniFiTimeoutError: If the request times out.
             UniFiConnectionError: If the connection fails.
 
         """
-        cleaned_site = site_name.strip() if isinstance(site_name, str) else ""
-        if not cleaned_site:
-            msg = "site_name is required"
-            raise ValueError(msg)
+        cleaned_site = _validate_site_name(site_name)
 
         path = self._client.build_legacy_v2_api_path(cleaned_site, ENDPOINT_SPEEDTEST)
-        response = await self._client._get(path, expected_unsupported=True)
+        try:
+            response = await self._client._get(path, expected_unsupported=True)
+        except UniFiResponseError as err:
+            if err.status_code == HTTPStatus.METHOD_NOT_ALLOWED:
+                msg = "Gateway speedtest history endpoint is not supported by this UniFi console"
+                raise UniFiUnsupportedError(msg) from err
+            raise
         items = self._extract_history_items(response)
         return parse_records(SpeedtestResult, items, "Speedtest history")
 
@@ -156,24 +197,19 @@ class SpeedtestEndpoint:
 
         Raises:
             ValueError: If ``site_name``, ``device_mac``, or a provided
-                ``interface_name`` is blank.
-            UniFiUnsupportedError: If all targeted routes return permanent rejections.
+                ``interface_name`` is blank or contains invalid characters.
+            UniFiUnsupportedError: If all targeted routes return permanent rejections
+                (other than universal authentication failure or HTTP 401).
             UniFiAPIError: If a whole-gateway trigger returns ``meta.rc == "error"``.
             UniFiResponseError: On HTTP 4xx/5xx errors that do not trigger fallback.
-            UniFiAuthenticationError: On authentication errors on whole-gateway calls.
+            UniFiAuthenticationError: On authentication errors on whole-gateway calls,
+                or when targeted routes fail with universal 401/403 or any HTTP 401.
             UniFiTimeoutError: If the request times out.
             UniFiConnectionError: If the connection fails.
 
         """
-        cleaned_site = site_name.strip() if isinstance(site_name, str) else ""
-        if not cleaned_site:
-            msg = "site_name is required"
-            raise ValueError(msg)
-
-        cleaned_mac = device_mac.strip() if isinstance(device_mac, str) else ""
-        if not cleaned_mac:
-            msg = "device_mac is required"
-            raise ValueError(msg)
+        cleaned_site = _validate_site_name(site_name)
+        cleaned_mac = _validate_device_mac(device_mac)
 
         devmgr_path = self._client.build_legacy_api_path(cleaned_site, "/cmd/devmgr")
         if interface_name is None:
@@ -187,10 +223,7 @@ class SpeedtestEndpoint:
                 interface_name=None,
             )
 
-        cleaned_iface = interface_name.strip() if isinstance(interface_name, str) else ""
-        if not cleaned_iface:
-            msg = "interface_name must be a non-empty string when provided"
-            raise ValueError(msg)
+        cleaned_iface = _validate_interface_name(interface_name)
 
         targeted_routes: tuple[tuple[SpeedtestTriggerRoute, str, dict[str, Any]], ...] = (
             (
@@ -214,7 +247,9 @@ class SpeedtestEndpoint:
             ),
         )
 
-        last_error: Exception | None = None
+        auth_error: UniFiAuthenticationError | None = None
+        non_auth_error: UniFiResponseError | None = None
+        last_error: UniFiAuthenticationError | UniFiResponseError | None = None
         for route_name, path, payload in targeted_routes:
             try:
                 await self._client._post(
@@ -225,6 +260,11 @@ class SpeedtestEndpoint:
             except (UniFiAuthenticationError, UniFiResponseError) as err:
                 if _is_permanent_targeted_rejection(err):
                     last_error = err
+                    if isinstance(err, UniFiAuthenticationError):
+                        if auth_error is None or err.status_code == HTTPStatus.UNAUTHORIZED:
+                            auth_error = err
+                    else:
+                        non_auth_error = err
                     continue
                 raise
             return SpeedtestTriggerResult(
@@ -232,6 +272,11 @@ class SpeedtestEndpoint:
                 targeted=True,
                 interface_name=cleaned_iface,
             )
+
+        if auth_error is not None and (
+            non_auth_error is None or auth_error.status_code == HTTPStatus.UNAUTHORIZED
+        ):
+            raise auth_error
 
         msg = (
             f"Targeted speedtest for interface '{cleaned_iface}' is not supported "

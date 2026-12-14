@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -13,8 +14,8 @@ from pydantic import ValidationError
 from unifi_official_api import (
     ApiKeyAuth,
     ConnectionType,
-    LocalAuth,
     UniFiAPIError,
+    UniFiAuthenticationError,
     UniFiConnectionError,
     UniFiNotFoundError,
     UniFiRateLimitError,
@@ -36,6 +37,7 @@ class TestClassicMetaErrorHandling:
 
     async def test_http_200_meta_rc_error_raises_unifi_api_error_with_msg(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """HTTP 200 response with meta.rc == 'error' raises UniFiAPIError preserving meta.msg."""
@@ -45,13 +47,8 @@ class TestClassicMetaErrorHandling:
             payload={"meta": {"rc": "error", "msg": "api.err.Invalid"}, "data": []},
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiAPIError) as exc_info:
-                await client.clients.block("default", "00:11:22:33:44:55")
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.clients.block("default", "00:11:22:33:44:55")
 
         err = exc_info.value
         assert isinstance(err, UniFiResponseError)
@@ -61,6 +58,7 @@ class TestClassicMetaErrorHandling:
 
     async def test_http_200_meta_rc_error_without_msg_uses_default_message(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """HTTP 200 meta.rc == 'error' with missing msg raises UniFiAPIError cleanly."""
@@ -70,13 +68,8 @@ class TestClassicMetaErrorHandling:
             payload={"meta": {"rc": "error"}, "data": []},
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiAPIError) as exc_info:
-                await client.clients.block("default", "00:11:22:33:44:55")
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.clients.block("default", "00:11:22:33:44:55")
 
         err = exc_info.value
         assert err.status_code == 200
@@ -85,6 +78,7 @@ class TestClassicMetaErrorHandling:
 
     async def test_http_200_meta_rc_ok_succeeds(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """HTTP 200 response with meta.rc == 'ok' succeeds without raising."""
@@ -94,17 +88,13 @@ class TestClassicMetaErrorHandling:
             payload={"meta": {"rc": "ok"}, "data": []},
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            result = await client.clients.block("default", "00:11:22:33:44:55")
+        result = await network_client.clients.block("default", "00:11:22:33:44:55")
 
         assert result is True
 
     async def test_mislabeled_json_meta_rc_error_raises_unifi_api_error(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """HTTP 200 text/plain JSON with meta.rc == 'error' on cmd/devmgr raises UniFiAPIError."""
@@ -115,16 +105,96 @@ class TestClassicMetaErrorHandling:
             content_type="text/plain",
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiAPIError) as exc_info:
-                await client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
 
         assert exc_info.value.message == "api.err.Mislabeled"
         assert exc_info.value.api_error_code == "api.err.Mislabeled"
+
+    async def test_meta_rc_error_redacts_secrets_in_response_body(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+    ) -> None:
+        """Sensitive keys in meta are redacted in UniFiAPIError.response_body."""
+        mock_aioresponse.post(
+            "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr",
+            status=200,
+            payload={
+                "meta": {
+                    "rc": "error",
+                    "msg": "api.err.AuthFailed",
+                    "apiKey": "super-secret-api-key",
+                    "password": "top-secret-password",
+                    "nested": {"token": "nested-secret-token"},
+                },
+                "data": [],
+            },
+        )
+
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
+
+        body = exc_info.value.response_body
+        assert body is not None
+        assert "super-secret-api-key" not in body
+        assert "top-secret-password" not in body
+        assert "nested-secret-token" not in body
+        parsed = json.loads(body)
+        assert parsed["apiKey"] == "**REDACTED**"
+        assert parsed["password"] == "**REDACTED**"
+        assert parsed["nested"]["token"] == "**REDACTED**"
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"meta": "error", "data": []},
+            {"meta": ["error"], "data": []},
+            {"meta": 123, "data": []},
+            {"meta": {"rc": 500, "msg": "numeric-rc"}, "data": []},
+            {"meta": {"rc": None, "msg": "null-rc"}, "data": []},
+        ],
+        ids=["meta-str", "meta-list", "meta-int", "rc-int", "rc-none"],
+    )
+    async def test_malformed_non_error_meta_shapes_do_not_raise(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+        payload: dict[str, Any],
+    ) -> None:
+        """Non-dict meta or non-string rc does not crash Classic meta inspection."""
+        mock_aioresponse.post(
+            "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr",
+            status=200,
+            payload=payload,
+        )
+
+        result = await network_client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
+        assert result == SpeedtestTriggerResult(route="devmgr", targeted=False, interface_name=None)
+
+    @pytest.mark.parametrize(
+        "raw_msg",
+        [123, ["bad"], "   ", ""],
+        ids=["msg-int", "msg-list", "msg-whitespace", "msg-empty"],
+    )
+    async def test_meta_rc_error_with_non_str_or_blank_msg_uses_default_message(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+        raw_msg: object,
+    ) -> None:
+        """Non-string or whitespace meta.msg falls back to default error message."""
+        mock_aioresponse.post(
+            "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr",
+            status=200,
+            payload={"meta": {"rc": "error", "msg": raw_msg}, "data": []},
+        )
+
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
+
+        assert exc_info.value.message == "UniFi Classic API returned an error"
+        assert exc_info.value.api_error_code is None
 
 
 class TestSpeedtestResultModel:
@@ -155,10 +225,10 @@ class TestSpeedtestResultModel:
         assert record.timestamp == datetime.fromtimestamp(1734139200, tz=UTC)
         assert record.timestamp_ms == 1734139200000
         assert record.server == {"city": "London", "country": "GB", "provider": "UI"}
+        assert record.model_extra == {}
 
     def test_legacy_and_camel_case_field_variants(self) -> None:
         """Normalizes firmware field variants and seconds vs milliseconds timestamps."""
-        # Classic/xput style with epoch seconds
         r1 = SpeedtestResult.model_validate(
             {
                 "oid": "rec-1",
@@ -181,7 +251,6 @@ class TestSpeedtestResultModel:
         assert r1.timestamp == datetime.fromtimestamp(1734139200, tz=UTC)
         assert r1.timestamp_ms == 1734139200000
 
-        # camelCase variant
         r2 = SpeedtestResult.model_validate(
             {
                 "wanNetworkGroup": "WAN",
@@ -199,7 +268,6 @@ class TestSpeedtestResultModel:
         assert r2.latency_ms == 18.0
         assert r2.timestamp == datetime.fromtimestamp(1734139260, tz=UTC)
 
-        # Short xput_down/xput_up/ping + ISO-8601 timestamp
         r3 = SpeedtestResult.model_validate(
             {
                 "wan_group": "WAN3",
@@ -235,10 +303,52 @@ class TestSpeedtestResultModel:
         assert record.upload_mbps == 95.0
         assert record.latency_ms == 7.5
         assert record.timestamp == datetime.fromtimestamp(1734139200, tz=UTC)
+        assert record.model_extra == {}
 
-    def test_zero_metrics_preserved_and_invalid_values_coerced_to_none(self) -> None:
-        """Preserves 0.0 throughput/latency while coercing invalid/negative values to None."""
-        zero_record = SpeedtestResult.model_validate(
+    def test_blank_primary_alias_falls_back_to_populated_variant(self) -> None:
+        """Falls back to secondary alias when primary alias is an empty or whitespace string."""
+        record = SpeedtestResult.model_validate(
+            {
+                "id": "",
+                "_id": "abc",
+                "wan_networkgroup": "   ",
+                "networkgroup": "wan2",
+                "interface_name": "  ",
+                "interface": "eth8",
+                "timestamp": "",
+                "time": 1734139200000,
+            }
+        )
+        assert record.id == "abc"
+        assert record.wan_networkgroup == "WAN2"
+        assert record.interface_name == "eth8"
+        assert record.timestamp == datetime.fromtimestamp(1734139200, tz=UTC)
+        assert record.model_extra == {}
+
+    def test_distinct_secondary_aliases_preserved_in_model_extra(self) -> None:
+        """Unconsumed secondary alias keys remain in model_extra instead of being stripped."""
+        record = SpeedtestResult.model_validate(
+            {
+                "id": "primary-id",
+                "_id": "secondary-id",
+                "interface_name": "eth8",
+                "interface": "wan0",
+                "download_mbps": 0,
+                "xput_download": 123.4,
+            }
+        )
+        assert record.id == "primary-id"
+        assert record.interface_name == "eth8"
+        assert record.download_mbps == 0.0
+        assert record.model_extra == {
+            "_id": "secondary-id",
+            "interface": "wan0",
+            "xput_download": 123.4,
+        }
+
+    def test_zero_metrics_preserved_and_blank_strings_coerced_to_none(self) -> None:
+        """Preserves 0.0 throughput/latency while coercing zero epoch and blank strings to None."""
+        record = SpeedtestResult.model_validate(
             {
                 "download_mbps": 0,
                 "upload_mbps": 0.0,
@@ -248,27 +358,27 @@ class TestSpeedtestResultModel:
                 "interface_name": "",
             }
         )
-        assert zero_record.download_mbps == 0.0
-        assert zero_record.upload_mbps == 0.0
-        assert zero_record.latency_ms == 0.0
-        assert zero_record.timestamp is None
-        assert zero_record.timestamp_ms is None
-        assert zero_record.wan_networkgroup is None
-        assert zero_record.interface_name is None
+        assert record.download_mbps == 0.0
+        assert record.upload_mbps == 0.0
+        assert record.latency_ms == 0.0
+        assert record.timestamp is None
+        assert record.timestamp_ms is None
+        assert record.wan_networkgroup is None
+        assert record.interface_name is None
 
+    def test_invalid_and_overflow_metrics_coerced_to_none(self) -> None:
+        """Coerces negative, boolean, non-finite, overflow, and wrong-type values to None."""
         bad_record = SpeedtestResult.model_validate(
             {
                 "download_mbps": -5.0,
                 "upload_mbps": True,
                 "latency_ms": float("nan"),
-                "time": "not-a-timestamp",
                 "server": "not-a-dict",
             }
         )
         assert bad_record.download_mbps is None
         assert bad_record.upload_mbps is None
         assert bad_record.latency_ms is None
-        assert bad_record.timestamp is None
         assert bad_record.server is None
 
         overflow_record = SpeedtestResult.model_validate(
@@ -277,17 +387,16 @@ class TestSpeedtestResultModel:
                 "download_mbps": 10**400,
                 "upload_mbps": float("inf"),
                 "latency_ms": "fast",
-                "time": 10**30,
             }
         )
         assert overflow_record.id is None
         assert overflow_record.download_mbps is None
         assert overflow_record.upload_mbps is None
         assert overflow_record.latency_ms is None
-        assert overflow_record.timestamp is None
 
-        # Additional timestamp edge cases: overflow int, blank string, bool, non-primitive, aware/naive ISO
-        for bad_ts in (10**400, "   ", True, ["bad"]):
+    def test_timestamp_edge_cases_and_timezone_normalization(self) -> None:
+        """Coerces invalid timestamps to None and normalizes naive/offset timestamps to UTC."""
+        for bad_ts in ("not-a-timestamp", 10**30, 10**400, "   ", True, ["bad"]):
             rec = SpeedtestResult.model_validate({"timestamp": bad_ts})
             assert rec.timestamp is None
 
@@ -298,6 +407,8 @@ class TestSpeedtestResultModel:
         naive_iso_rec = SpeedtestResult.model_validate({"timestamp": "2026-12-14T01:02:03"})
         assert naive_iso_rec.timestamp == datetime(2026, 12, 14, 1, 2, 3, tzinfo=UTC)
 
+    def test_non_dict_input_raises_validation_error(self) -> None:
+        """Non-dict input fails Pydantic validation."""
         with pytest.raises(ValidationError):
             SpeedtestResult.model_validate("not-a-dict")
 
@@ -338,18 +449,17 @@ class TestSpeedtestResultModel:
 class TestSpeedtestGetHistory:
     """Tests for UniFiNetworkClient.speedtest.get_history."""
 
-    async def test_speedtest_accessor_and_public_exports(self) -> None:
+    async def test_speedtest_accessor_and_public_exports(
+        self,
+        network_client: UniFiNetworkClient,
+    ) -> None:
         """Client exposes speedtest property and public exports match."""
         assert SpeedtestEndpoint is EndpointsSpeedtestEndpoint
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            assert isinstance(client.speedtest, SpeedtestEndpoint)
+        assert isinstance(network_client.speedtest, SpeedtestEndpoint)
 
     async def test_get_history_local_bare_list(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """Parses bare list payloads on local v2 speedtest path."""
@@ -373,12 +483,7 @@ class TestSpeedtestGetHistory:
             ],
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            results = await client.speedtest.get_history("default")
+        results = await network_client.speedtest.get_history("default")
 
         assert len(results) == 2
         assert results[0].wan_networkgroup == "WAN"
@@ -392,6 +497,7 @@ class TestSpeedtestGetHistory:
 
     async def test_get_history_local_data_envelope(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """Parses {'meta': ..., 'data': [...]} wrapped payloads."""
@@ -411,12 +517,7 @@ class TestSpeedtestGetHistory:
             },
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            results = await client.speedtest.get_history("default")
+        results = await network_client.speedtest.get_history("default")
 
         assert len(results) == 1
         assert results[0].wan_networkgroup == "WAN"
@@ -462,6 +563,7 @@ class TestSpeedtestGetHistory:
     )
     async def test_get_history_empty_responses_return_empty_list(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
         response_kwargs: dict[str, object],
     ) -> None:
@@ -472,15 +574,11 @@ class TestSpeedtestGetHistory:
             **response_kwargs,  # type: ignore[arg-type]
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            assert await client.speedtest.get_history("default") == []
+        assert await network_client.speedtest.get_history("default") == []
 
     async def test_get_history_404_raises_not_found(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """HTTP 404 raises UniFiNotFoundError."""
@@ -490,39 +588,32 @@ class TestSpeedtestGetHistory:
             body="Not Found",
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiNotFoundError) as exc_info:
-                await client.speedtest.get_history("default")
+        with pytest.raises(UniFiNotFoundError) as exc_info:
+            await network_client.speedtest.get_history("default")
 
         assert exc_info.value.status_code == 404
 
-    async def test_get_history_405_raises_response_error(
+    async def test_get_history_405_raises_unsupported(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
-        """HTTP 405 raises UniFiResponseError with status 405."""
+        """HTTP 405 raises UniFiUnsupportedError chaining the 405 UniFiResponseError."""
         mock_aioresponse.get(
             "https://192.168.1.1/proxy/network/v2/api/site/default/speedtest",
             status=405,
             body="Method Not Allowed",
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiResponseError) as exc_info:
-                await client.speedtest.get_history("default")
+        with pytest.raises(UniFiUnsupportedError) as exc_info:
+            await network_client.speedtest.get_history("default")
 
-        assert exc_info.value.status_code == 405
+        assert isinstance(exc_info.value.__cause__, UniFiResponseError)
+        assert exc_info.value.__cause__.status_code == 405
 
     async def test_get_history_transient_500_and_timeout_propagate(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """HTTP 500 and TimeoutError propagate without being masked."""
@@ -530,20 +621,16 @@ class TestSpeedtestGetHistory:
         mock_aioresponse.get(url, status=500, body="Server Error")
         mock_aioresponse.get(url, exception=TimeoutError("timed out"))
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiResponseError) as err_500:
-                await client.speedtest.get_history("default")
-            assert err_500.value.status_code == 500
+        with pytest.raises(UniFiResponseError) as err_500:
+            await network_client.speedtest.get_history("default")
+        assert err_500.value.status_code == 500
 
-            with pytest.raises(UniFiTimeoutError):
-                await client.speedtest.get_history("default")
+        with pytest.raises(UniFiTimeoutError):
+            await network_client.speedtest.get_history("default")
 
     async def test_get_history_meta_rc_error_raises_api_error(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """HTTP 200 meta.rc == 'error' raises UniFiAPIError preserving meta.msg."""
@@ -553,13 +640,8 @@ class TestSpeedtestGetHistory:
             payload={"meta": {"rc": "error", "msg": "api.err.Unsupported"}, "data": []},
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiAPIError) as exc_info:
-                await client.speedtest.get_history("default")
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.speedtest.get_history("default")
 
         assert exc_info.value.message == "api.err.Unsupported"
         assert exc_info.value.api_error_code == "api.err.Unsupported"
@@ -575,6 +657,7 @@ class TestSpeedtestGetHistory:
     )
     async def test_get_history_malformed_payload_raises_response_error(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
         malformed: object,
     ) -> None:
@@ -585,25 +668,33 @@ class TestSpeedtestGetHistory:
             payload=malformed,
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiResponseError) as exc_info:
-                await client.speedtest.get_history("default")
+        with pytest.raises(UniFiResponseError) as exc_info:
+            await network_client.speedtest.get_history("default")
 
         assert exc_info.value.status_code == 200
 
-    async def test_get_history_rejects_empty_site_name(self) -> None:
-        """Blank site_name raises ValueError before sending any request."""
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(ValueError, match="site_name is required"):
-                await client.speedtest.get_history("   ")
+    @pytest.mark.parametrize(
+        ("site_name", "match"),
+        [
+            ("", "site_name is required"),
+            ("   ", "site_name is required"),
+            ("../other", "Invalid site_name identifier"),
+            ("default/foo", "Invalid site_name identifier"),
+            ("default?x=1", "Invalid site_name identifier"),
+            ("default#frag", "Invalid site_name identifier"),
+            ("default\r\n", "Invalid site_name identifier"),
+            ("a" * 65, "Invalid site_name identifier"),
+        ],
+    )
+    async def test_get_history_rejects_invalid_site_name(
+        self,
+        network_client: UniFiNetworkClient,
+        site_name: str,
+        match: str,
+    ) -> None:
+        """Blank, overlong, or path/query-injected site_name raises ValueError before HTTP calls."""
+        with pytest.raises(ValueError, match=match):
+            await network_client.speedtest.get_history(site_name)
 
 
 class TestSpeedtestTrigger:
@@ -611,6 +702,7 @@ class TestSpeedtestTrigger:
 
     async def test_trigger_whole_gateway_local_and_remote(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """Whole-gateway trigger posts {cmd: speedtest, mac} to cmd/devmgr on local & remote."""
@@ -627,12 +719,7 @@ class TestSpeedtestTrigger:
         mock_aioresponse.post(local_url, callback=record_ok)
         mock_aioresponse.post(remote_url, callback=record_ok)
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as local_client:
-            local_result = await local_client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
+        local_result = await network_client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
 
         async with UniFiNetworkClient(
             auth=ApiKeyAuth(api_key="cloud-key"),
@@ -654,6 +741,7 @@ class TestSpeedtestTrigger:
 
     async def test_trigger_whole_gateway_meta_rc_error_raises_api_error(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """Whole-gateway HTTP 200 meta.rc == 'error' raises UniFiAPIError carrying meta.msg."""
@@ -663,19 +751,15 @@ class TestSpeedtestTrigger:
             payload={"meta": {"rc": "error", "msg": "api.err.SpeedtestAlreadyRunning"}, "data": []},
         )
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiAPIError) as exc_info:
-                await client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.speedtest.trigger("default", "aa:bb:cc:dd:ee:ff")
 
         assert exc_info.value.message == "api.err.SpeedtestAlreadyRunning"
         assert exc_info.value.api_error_code == "api.err.SpeedtestAlreadyRunning"
 
     async def test_trigger_targeted_route1_succeeds_without_fallback(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """Targeted trigger uses cmd/devmgr/speedtest first and stops on success."""
@@ -688,14 +772,9 @@ class TestSpeedtestTrigger:
         route1 = "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr/speedtest"
         mock_aioresponse.post(route1, callback=record_ok)
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            result = await client.speedtest.trigger(
-                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
-            )
+        result = await network_client.speedtest.trigger(
+            "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
+        )
 
         assert result == SpeedtestTriggerResult(
             route="devmgr_speedtest", targeted=True, interface_name="eth8"
@@ -719,6 +798,7 @@ class TestSpeedtestTrigger:
     )
     async def test_trigger_targeted_advances_to_route2_on_permanent_rejection(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
         rejection_kwargs: dict[str, Any],
     ) -> None:
@@ -734,14 +814,9 @@ class TestSpeedtestTrigger:
         mock_aioresponse.post(route1, **rejection_kwargs)
         mock_aioresponse.post(route2, callback=record_ok)
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            result = await client.speedtest.trigger(
-                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth9"
-            )
+        result = await network_client.speedtest.trigger(
+            "default", "aa:bb:cc:dd:ee:ff", interface_name="eth9"
+        )
 
         assert result == SpeedtestTriggerResult(
             route="devmgr_targeted", targeted=True, interface_name="eth9"
@@ -753,6 +828,7 @@ class TestSpeedtestTrigger:
     @pytest.mark.parametrize("connection_type", [ConnectionType.LOCAL, ConnectionType.REMOTE])
     async def test_trigger_targeted_falls_back_through_all_three_routes(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
         connection_type: ConnectionType,
     ) -> None:
@@ -767,34 +843,38 @@ class TestSpeedtestTrigger:
             route1 = "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr/speedtest"
             route2 = "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr"
             route3 = "https://192.168.1.1/proxy/network/v2/api/site/default/speedtest"
-            client = UniFiNetworkClient(
-                auth=LocalAuth(api_key="test-key", verify_ssl=False),
-                base_url="https://192.168.1.1",
-                connection_type=ConnectionType.LOCAL,
+            mock_aioresponse.post(route1, status=404, body="Not Found")
+            mock_aioresponse.post(
+                route2,
+                status=200,
+                payload={"meta": {"rc": "error", "msg": "api.err.InvalidPayload"}, "data": []},
+            )
+            mock_aioresponse.post(route3, callback=record_ok)
+
+            result = await network_client.speedtest.trigger(
+                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth9"
             )
         else:
             prefix = "https://api.ui.com/v1/connector/consoles/cid-123/network"
             route1 = f"{prefix}/api/s/default/cmd/devmgr/speedtest"
             route2 = f"{prefix}/api/s/default/cmd/devmgr"
             route3 = f"{prefix}/v2/api/site/default/speedtest"
-            client = UniFiNetworkClient(
+            mock_aioresponse.post(route1, status=404, body="Not Found")
+            mock_aioresponse.post(
+                route2,
+                status=200,
+                payload={"meta": {"rc": "error", "msg": "api.err.InvalidPayload"}, "data": []},
+            )
+            mock_aioresponse.post(route3, callback=record_ok)
+
+            async with UniFiNetworkClient(
                 auth=ApiKeyAuth(api_key="cloud-key"),
                 connection_type=ConnectionType.REMOTE,
                 console_id="cid-123",
-            )
-
-        mock_aioresponse.post(route1, status=404, body="Not Found")
-        mock_aioresponse.post(
-            route2,
-            status=200,
-            payload={"meta": {"rc": "error", "msg": "api.err.InvalidPayload"}, "data": []},
-        )
-        mock_aioresponse.post(route3, callback=record_ok)
-
-        async with client:
-            result = await client.speedtest.trigger(
-                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth9"
-            )
+            ) as remote_client:
+                result = await remote_client.speedtest.trigger(
+                    "default", "aa:bb:cc:dd:ee:ff", interface_name="eth9"
+                )
 
         assert result == SpeedtestTriggerResult(
             route="v2_speedtest", targeted=True, interface_name="eth9"
@@ -803,6 +883,7 @@ class TestSpeedtestTrigger:
 
     async def test_trigger_targeted_all_routes_rejected_raises_unsupported(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """Raises UniFiUnsupportedError chaining last rejection when all 3 routes reject."""
@@ -818,15 +899,80 @@ class TestSpeedtestTrigger:
         )
         mock_aioresponse.post(route3, status=405, body="Method Not Allowed")
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiUnsupportedError) as exc_info:
-                await client.speedtest.trigger(
-                    "default", "aa:bb:cc:dd:ee:ff", interface_name="eth9"
-                )
+        with pytest.raises(UniFiUnsupportedError) as exc_info:
+            await network_client.speedtest.trigger(
+                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth9"
+            )
+
+        assert isinstance(exc_info.value.__cause__, UniFiResponseError)
+        assert exc_info.value.__cause__.status_code == 405
+
+    @pytest.mark.parametrize(
+        ("statuses", "expected_status"),
+        [
+            ((403, 403, 403), 403),
+            ((401, 401, 401), 401),
+            ((404, 401, 405), 401),
+            ((401, 403, 404), 401),
+            ((403, 401, 404), 401),
+        ],
+        ids=[
+            "all-403",
+            "all-401",
+            "mixed-404-401-405",
+            "mixed-401-403-404",
+            "mixed-403-401-404",
+        ],
+    )
+    async def test_trigger_targeted_reraises_authentication_error_instead_of_unsupported(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+        statuses: tuple[int, int, int],
+        expected_status: int,
+    ) -> None:
+        """Universal auth failure or any HTTP 401 re-raises UniFiAuthenticationError."""
+        routes = (
+            "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr/speedtest",
+            "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr",
+            "https://192.168.1.1/proxy/network/v2/api/site/default/speedtest",
+        )
+        for route, status in zip(routes, statuses, strict=True):
+            mock_aioresponse.post(route, status=status, body="Auth/Rejected")
+
+        with pytest.raises(UniFiAuthenticationError) as exc_info:
+            await network_client.speedtest.trigger(
+                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
+            )
+
+        assert exc_info.value.status_code == expected_status
+
+    async def test_trigger_targeted_403_then_404_and_405_raises_unsupported(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+    ) -> None:
+        """A single route 403 followed by 404/405 raises UniFiUnsupportedError."""
+        mock_aioresponse.post(
+            "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr/speedtest",
+            status=403,
+            body="Forbidden",
+        )
+        mock_aioresponse.post(
+            "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr",
+            status=404,
+            body="Not Found",
+        )
+        mock_aioresponse.post(
+            "https://192.168.1.1/proxy/network/v2/api/site/default/speedtest",
+            status=405,
+            body="Method Not Allowed",
+        )
+
+        with pytest.raises(UniFiUnsupportedError) as exc_info:
+            await network_client.speedtest.trigger(
+                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
+            )
 
         assert isinstance(exc_info.value.__cause__, UniFiResponseError)
         assert exc_info.value.__cause__.status_code == 405
@@ -845,6 +991,7 @@ class TestSpeedtestTrigger:
     )
     async def test_trigger_targeted_propagates_transient_failures_immediately(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
         failure_kwargs: dict[str, Any],
         expected_exc: type[Exception],
@@ -862,20 +1009,16 @@ class TestSpeedtestTrigger:
         mock_aioresponse.post(route1, **failure_kwargs)
         mock_aioresponse.post(route2, callback=mark_route2)
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(expected_exc):
-                await client.speedtest.trigger(
-                    "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
-                )
+        with pytest.raises(expected_exc):
+            await network_client.speedtest.trigger(
+                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
+            )
 
         assert route2_called is False
 
     async def test_trigger_targeted_propagates_transient_failure_on_route2(
         self,
+        network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
     ) -> None:
         """Transient 503 on route 2 propagates immediately without trying route 3."""
@@ -893,15 +1036,10 @@ class TestSpeedtestTrigger:
         mock_aioresponse.post(route2, status=503, body="Service Unavailable")
         mock_aioresponse.post(route3, callback=mark_route3)
 
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(UniFiResponseError) as exc_info:
-                await client.speedtest.trigger(
-                    "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
-                )
+        with pytest.raises(UniFiResponseError) as exc_info:
+            await network_client.speedtest.trigger(
+                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
+            )
 
         assert exc_info.value.status_code == 503
         assert route3_called is False
@@ -910,22 +1048,32 @@ class TestSpeedtestTrigger:
         ("site_name", "device_mac", "interface_name", "match"),
         [
             ("", "aa:bb:cc:dd:ee:ff", None, "site_name is required"),
+            ("../admin", "aa:bb:cc:dd:ee:ff", None, "Invalid site_name identifier"),
+            ("default/x", "aa:bb:cc:dd:ee:ff", None, "Invalid site_name identifier"),
+            ("default?q=1", "aa:bb:cc:dd:ee:ff", None, "Invalid site_name identifier"),
+            ("default#frag", "aa:bb:cc:dd:ee:ff", None, "Invalid site_name identifier"),
             ("default", "   ", None, "device_mac is required"),
+            ("default", "aa:bb:cc:dd:ee:ff\n", None, "Invalid device_mac identifier"),
+            ("default", "aa:bb:cc:dd:ee:ff\x00", None, "Invalid device_mac identifier"),
+            ("default", "a" * 65, None, "Invalid device_mac identifier"),
+            ("default", "not/a/mac", None, "Invalid device_mac identifier"),
             ("default", "aa:bb:cc:dd:ee:ff", "  ", "interface_name must be a non-empty string"),
+            ("default", "aa:bb:cc:dd:ee:ff", "eth8\n", "Invalid interface_name identifier"),
+            ("default", "aa:bb:cc:dd:ee:ff", "eth8\x00", "Invalid interface_name identifier"),
+            ("default", "aa:bb:cc:dd:ee:ff", "eth8/bad", "Invalid interface_name identifier"),
+            ("default", "aa:bb:cc:dd:ee:ff", "e" * 65, "Invalid interface_name identifier"),
         ],
     )
     async def test_trigger_validates_arguments(
         self,
+        network_client: UniFiNetworkClient,
         site_name: str,
         device_mac: str,
         interface_name: str | None,
         match: str,
     ) -> None:
-        """Blank site_name, device_mac, or interface_name raises ValueError before HTTP calls."""
-        async with UniFiNetworkClient(
-            auth=LocalAuth(api_key="test-key", verify_ssl=False),
-            base_url="https://192.168.1.1",
-            connection_type=ConnectionType.LOCAL,
-        ) as client:
-            with pytest.raises(ValueError, match=match):
-                await client.speedtest.trigger(site_name, device_mac, interface_name=interface_name)
+        """Blank, overlong, or unsafe trigger arguments raise ValueError before HTTP calls."""
+        with pytest.raises(ValueError, match=match):
+            await network_client.speedtest.trigger(
+                site_name, device_mac, interface_name=interface_name
+            )

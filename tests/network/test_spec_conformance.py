@@ -60,6 +60,7 @@ PATH_BUILDERS = frozenset(
 # path segment such as ``ordering`` or ``actions``.
 ARGUMENTS: dict[str, Any] = {
     "action": "RESTART",
+    "device_mac": "aa:bb:cc:dd:ee:ff",
     "enabled": True,
     "interval": "hourly",
     "list_type": TrafficMatchingType.PORTS,

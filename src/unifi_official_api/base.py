@@ -490,12 +490,13 @@ def _check_classic_meta_error(
     rc = meta.get("rc")
     if isinstance(rc, str) and rc.lower() == "error":
         raw_msg = meta.get("msg")
-        meta_msg = raw_msg.strip() if isinstance(raw_msg, str) and raw_msg.strip() else None
+        cleaned_msg = raw_msg.strip() if isinstance(raw_msg, str) else ""
+        meta_msg = cleaned_msg or None
         message = meta_msg or "UniFi Classic API returned an error"
         raise UniFiAPIError(
             message,
             status_code=status_code,
-            response_body=_redact(json.dumps(meta)),
+            response_body=json.dumps(_redact_json(meta)),
             api_error_code=meta_msg,
         )
 
@@ -1036,20 +1037,22 @@ class BaseUniFiClient(ABC):
         normalized = _normalize_json_prefix(response_text)
         is_2xx = HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES
 
+        decoded_json: dict[str, Any] | list[Any] | None = None
+        has_decoded_json = False
+
         try:
-            data: dict[str, Any] | list[Any] = await response.json()
+            decoded_json = await response.json()
+            has_decoded_json = True
             self._log_debug_response_body(status, response_text, log_body=log_body)
-            if _should_check_classic_meta(route_label):
-                _check_classic_meta_error(data, status_code=status)
-            return data
         except aiohttp.ContentTypeError as err:
             if is_2xx and _looks_like_json_container(normalized):
                 try:
-                    decoded: dict[str, Any] | list[Any] = json.loads(normalized)
+                    decoded_json = json.loads(normalized)
                 except json.JSONDecodeError as json_err:
                     parse_error = json_err
                     failure_category = "malformed_json"
                 else:
+                    has_decoded_json = True
                     self._log_debug_response_body(status, response_text, log_body=log_body)
                     _LOGGER.debug(
                         "Decoded mislabeled JSON response for %s %s (status=%s, media=%s)",
@@ -1058,9 +1061,6 @@ class BaseUniFiClient(ABC):
                         status,
                         media_family,
                     )
-                    if _should_check_classic_meta(route_label):
-                        _check_classic_meta_error(decoded, status_code=status)
-                    return decoded
             else:
                 parse_error = err
                 failure_category = "non_json"
@@ -1075,6 +1075,11 @@ class BaseUniFiClient(ABC):
                 )
                 else "non_json"
             )
+
+        if has_decoded_json:
+            if is_2xx and _should_check_classic_meta(route_label):
+                _check_classic_meta_error(decoded_json, status_code=status)
+            return decoded_json
 
         # A 2xx status with a non-JSON or malformed JSON body (e.g. an HTML
         # login page or a truncated proxy response) is not a successful empty

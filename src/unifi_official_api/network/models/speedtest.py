@@ -124,6 +124,13 @@ def _coerce_optional_str(value: object) -> str | None:
     return cleaned or None
 
 
+def _is_populated_alias_value(value: object) -> bool:
+    """Return True when a raw alias candidate is neither None nor a blank string."""
+    if value is None:
+        return False
+    return not (isinstance(value, str) and not value.strip())
+
+
 class SpeedtestResult(BaseModel):
     """
     One gateway speedtest history record from ``/v2/api/site/{site}/speedtest``.
@@ -176,16 +183,11 @@ class SpeedtestResult(BaseModel):
 
         normalized = dict(value)
         for canonical, candidates in _FIELD_ALIASES.items():
-            chosen: object = None
-            has_chosen = False
             for key in candidates:
-                if key in normalized:
-                    candidate = normalized.pop(key)
-                    if not has_chosen and candidate is not None:
-                        chosen = candidate
-                        has_chosen = True
-            if has_chosen:
-                normalized[canonical] = chosen
+                if key in normalized and _is_populated_alias_value(normalized[key]):
+                    if key != canonical:
+                        normalized[canonical] = normalized.pop(key)
+                    break
         return normalized
 
     @field_validator("id", "site_id", "interface_name", mode="before")
