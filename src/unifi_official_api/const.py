@@ -103,6 +103,8 @@ ENDPOINT_PORT_FORWARD: Final[str] = "rest/portforward"
 ENDPOINT_STATIC_ROUTES: Final[str] = "rest/routing"
 # Live state of VPN clients and site-to-site tunnels (v2, per connection).
 ENDPOINT_VPN_CONNECTIONS: Final[str] = "vpn/connections"
+# Per-WAN gateway speedtest history and targeted trigger (v2).
+ENDPOINT_SPEEDTEST: Final[str] = "speedtest"
 
 # Protect Integration API path prefix (used for both local and remote)
 PROTECT_INTEGRATION_PATH: Final[str] = "/proxy/protect/integration/v1"
@@ -194,6 +196,7 @@ __all__ = [
     "ENDPOINT_NAT_RULES",
     "ENDPOINT_NETWORKCONF",
     "ENDPOINT_PORT_FORWARD",
+    "ENDPOINT_SPEEDTEST",
     "ENDPOINT_STATIC_ROUTES",
     "ENDPOINT_TRAFFIC_ROUTES",
     "ENDPOINT_TRAFFIC_RULES",

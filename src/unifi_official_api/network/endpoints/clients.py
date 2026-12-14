@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from ...base import _check_classic_meta_error
 from ...exceptions import UniFiResponseError
 from ...validation import require_record
 from ..models import Client
@@ -240,17 +241,8 @@ class ClientsEndpoint:
         """
         path = self._client.build_legacy_api_path(site_name, "/cmd/stamgr")
         response = await self._client._post(path, json_data={"cmd": command, "mac": mac})
-        # The classic API can return HTTP 200 with an error in the envelope.
-        if isinstance(response, dict):
-            meta = response.get("meta")
-            if isinstance(meta, dict) and meta.get("rc") == "error":
-                msg = meta.get("msg", "unknown error")
-                err_msg = f"Classic API command '{command}' failed: {msg}"
-                raise UniFiResponseError(
-                    err_msg,
-                    status_code=200,
-                    response_body=str(meta),
-                )
+        # Also validate directly in case transport was mocked without _handle_response.
+        _check_classic_meta_error(response, status_code=200)
         return True
 
     async def block(self, site_name: str, mac: str) -> bool:

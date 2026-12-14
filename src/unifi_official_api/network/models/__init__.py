@@ -72,6 +72,7 @@ from .resources import (
 )
 from .routes import PolicyBasedRoute
 from .site import Site, SiteHealth
+from .speedtest import SpeedtestResult, SpeedtestTriggerResult, SpeedtestTriggerRoute
 from .stack import (
     SwitchStack,
     SwitchStackLag,
@@ -187,6 +188,10 @@ __all__ = [
     # Site
     "Site",
     "SiteHealth",
+    # Speedtest
+    "SpeedtestResult",
+    "SpeedtestTriggerResult",
+    "SpeedtestTriggerRoute",
     # Static Route
     "StaticRoute",
     # Traffic

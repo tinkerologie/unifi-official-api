@@ -35,6 +35,7 @@ from .drive import (
     UniFiDriveClient,
 )
 from .exceptions import (
+    UniFiAPIError,
     UniFiAuthenticationError,
     UniFiConnectionError,
     UniFiError,
@@ -86,6 +87,7 @@ __all__ = [
     "StorageEndpoint",
     "SystemEndpoint",
     # Exceptions
+    "UniFiAPIError",
     "UniFiAuthenticationError",
     "UniFiConnectionError",
     "UniFiError",

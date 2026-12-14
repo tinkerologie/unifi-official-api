@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from unifi_official_api import (
+    UniFiAPIError,
     UniFiAuthenticationError,
     UniFiConnectionError,
     UniFiError,
@@ -71,6 +72,24 @@ class TestUniFiRuleNotEditableError:
         """Test creating rule not editable error."""
         error = UniFiRuleNotEditableError("Rule managed by console")
         assert str(error) == "Rule managed by console"
+        assert isinstance(error, UniFiError)
+
+
+class TestUniFiAPIError:
+    """Tests for UniFiAPIError."""
+
+    def test_create_api_error(self) -> None:
+        """Test creating a Classic API meta.rc error."""
+        error = UniFiAPIError(
+            "api.err.Invalid",
+            response_body='{"rc": "error", "msg": "api.err.Invalid"}',
+            api_error_code="api.err.Invalid",
+        )
+        assert str(error) == "UniFiAPIError(status=200)"
+        assert error.message == "api.err.Invalid"
+        assert error.status_code == 200
+        assert error.api_error_code == "api.err.Invalid"
+        assert isinstance(error, UniFiResponseError)
         assert isinstance(error, UniFiError)
 
 

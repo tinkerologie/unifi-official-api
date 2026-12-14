@@ -60,6 +60,7 @@ PATH_BUILDERS = frozenset(
 # path segment such as ``ordering`` or ``actions``.
 ARGUMENTS: dict[str, Any] = {
     "action": "RESTART",
+    "device_mac": "aa:bb:cc:dd:ee:ff",
     "enabled": True,
     "interval": "hourly",
     "list_type": TrafficMatchingType.PORTS,
@@ -80,6 +81,7 @@ ARGUMENTS: dict[str, Any] = {
 OVERRIDES: dict[str, dict[str, Any]] = {
     "client.get_site_report": {"start_ms": 0, "end_ms": 1},
     "reports.get_site_report": {"start_ms": 0, "end_ms": 1},
+    "speedtest.trigger": {"interface_name": "eth8"},
     "stats.get_recent_series": {
         "schema": "wanBySite",
         "site_id": "id-site-id",
@@ -147,6 +149,8 @@ LEGACY = frozenset(
         "routes.list_routes",
         "routes.update_route",
         "sites.get_legacy_all",
+        "speedtest.get_history",
+        "speedtest.trigger",
         "static_routes.list_static_routes",
         "static_routes.update_static_route",
         "stats.get_recent_series",
