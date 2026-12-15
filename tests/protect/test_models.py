@@ -19,6 +19,8 @@ from unifi_official_api.protect import (
     EventType,
     ExternalArmProfile,
     ExternalArmProfileState,
+    LcdMessage,
+    LcdMessageType,
     Light,
     LightMode,
     LiveView,
@@ -67,6 +69,64 @@ class TestCameraModel:
             }
         )
         assert camera.display_name == "11:22:33:44:55:66"
+        assert camera.lcd_message is None
+
+    def test_camera_lcd_message_variants_and_unknown_type(self) -> None:
+        """Camera parses all LcdMessage variants, omitted idle state, and unknown types."""
+        timed = Camera.model_validate(
+            {
+                "id": "doorbell-1",
+                "mac": "11:22:33:44:55:66",
+                "type": "UVC G6 Pro Entry",
+                "lcdMessage": {
+                    "type": "CUSTOM_MESSAGE",
+                    "text": "Hello",
+                    "resetAt": 1797239714442,
+                    "futureField": "kept",
+                },
+            }
+        )
+        assert timed.lcd_message is not None
+        assert timed.lcd_message.type == LcdMessageType.CUSTOM_MESSAGE
+        assert timed.lcd_message.text == "Hello"
+        assert timed.lcd_message.reset_at == 1797239714442
+        assert timed.lcd_message.model_extra == {"futureField": "kept"}
+
+        persistent = Camera.model_validate(
+            {
+                "id": "doorbell-1",
+                "mac": "11:22:33:44:55:66",
+                "lcdMessage": {
+                    "type": "DO_NOT_DISTURB",
+                    "text": "DO NOT DISTURB",
+                    "resetAt": None,
+                },
+            }
+        )
+        assert persistent.lcd_message is not None
+        assert persistent.lcd_message.type == LcdMessageType.DO_NOT_DISTURB
+        assert persistent.lcd_message.text == "DO NOT DISTURB"
+        assert persistent.lcd_message.reset_at is None
+
+        unknown_msg = LcdMessage.model_validate({"type": "FUTURE_MODE", "text": "Hi"})
+        assert unknown_msg.type == LcdMessageType.UNKNOWN
+
+        with pytest.raises(ValidationError):
+            LcdMessage.model_validate({"type": "DO_NOT_DISTURB", "resetAt": True})
+
+    @pytest.mark.parametrize("raw_lcd", [{}, {"type": None}, {"type": "   "}])
+    def test_camera_empty_or_typeless_lcd_message_normalizes_to_none(
+        self, raw_lcd: dict[str, Any]
+    ) -> None:
+        """Non-doorbell or idle cameras returning empty/typeless lcdMessage parse as None."""
+        camera = Camera.model_validate(
+            {
+                "id": "cam-bullet-1",
+                "mac": "11:22:33:44:55:66",
+                "lcdMessage": raw_lcd,
+            }
+        )
+        assert camera.lcd_message is None
 
 
 class TestSensorModel:

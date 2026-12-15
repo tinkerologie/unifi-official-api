@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,11 +41,14 @@ class CameraType(_TolerantStrEnum):
     UVC_G4_DOME = "UVC G4 Dome"
     UVC_G4_DOORBELL = "UVC G4 Doorbell"
     UVC_G4_DOORBELL_PRO = "UVC G4 Doorbell Pro"
+    UVC_G4_DOORBELL_PRO_POE = "UVC G4 Doorbell Pro PoE"
     UVC_G4_INSTANT = "UVC G4 Instant"
     UVC_G5_BULLET = "UVC G5 Bullet"
     UVC_G5_DOME = "UVC G5 Dome"
     UVC_G5_FLEX = "UVC G5 Flex"
     UVC_G5_PRO = "UVC G5 Pro"
+    UVC_G6_ENTRY = "UVC G6 Entry"
+    UVC_G6_PRO_ENTRY = "UVC G6 Pro Entry"
     UVC_AI_360 = "UVC AI 360"
     UVC_AI_BULLET = "UVC AI Bullet"
     UVC_AI_PRO = "UVC AI Pro"
@@ -84,6 +88,37 @@ class VideoMode(StrEnum):
     # LPR (License Plate Recognition) related modes
     LPR_NONE_REFLEX = "lprNoneReflex"
     LPR_SLOW_SHUTTER = "lprSlowShutter"
+
+
+LCD_MESSAGE_MAX_TEXT_LENGTH: Final = 40
+
+
+class LcdMessageType(_TolerantStrEnum):
+    """Doorbell LCD message types supported by the UniFi Protect API."""
+
+    DO_NOT_DISTURB = "DO_NOT_DISTURB"
+    LEAVE_PACKAGE_AT_DOOR = "LEAVE_PACKAGE_AT_DOOR"
+    CUSTOM_MESSAGE = "CUSTOM_MESSAGE"
+    IMAGE = "IMAGE"
+    UNKNOWN = "UNKNOWN"
+
+
+class LcdMessage(BaseModel):
+    """Doorbell LCD message returned on a Protect camera record."""
+
+    type: LcdMessageType
+    text: str | None = None
+    reset_at: int | None = Field(default=None, alias="resetAt")
+
+    model_config = {"populate_by_name": True, "extra": "allow"}
+
+    @field_validator("reset_at", mode="before")
+    @classmethod
+    def _reject_bool_reset_at(cls, value: Any) -> Any:
+        """Reject boolean values for millisecond Unix timestamps."""
+        if isinstance(value, bool):
+            raise ValueError("resetAt must be an integer Unix millisecond timestamp or null")
+        return value
 
 
 class CameraChannel(BaseModel):
@@ -143,8 +178,19 @@ class Camera(BaseModel):
     privacy_zones: list[dict[str, Any]] = Field(default_factory=list, alias="privacyZones")
     smart_detect_zones: list[dict[str, Any]] = Field(default_factory=list, alias="smartDetectZones")
     smart_detect_types: list[str] = Field(default_factory=list, alias="smartDetectTypes")
+    lcd_message: LcdMessage | None = Field(default=None, alias="lcdMessage")
 
     model_config = {"populate_by_name": True, "extra": "allow"}
+
+    @field_validator("lcd_message", mode="before")
+    @classmethod
+    def _normalize_empty_lcd_message(cls, value: Any) -> Any:
+        """Treat empty or typeless ``lcdMessage`` objects (e.g. ``{}``) as idle ``None``."""
+        if isinstance(value, Mapping):
+            msg_type = value.get("type")
+            if msg_type is None or (isinstance(msg_type, str) and not msg_type.strip()):
+                return None
+        return value
 
     @property
     def display_name(self) -> str:

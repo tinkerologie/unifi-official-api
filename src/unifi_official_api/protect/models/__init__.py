@@ -17,7 +17,17 @@ from .application import (
     PosTransactionType,
 )
 from .bridge import Bridge
-from .camera import Camera, CameraChannel, CameraState, CameraType, RecordingMode, VideoMode
+from .camera import (
+    LCD_MESSAGE_MAX_TEXT_LENGTH,
+    Camera,
+    CameraChannel,
+    CameraState,
+    CameraType,
+    LcdMessage,
+    LcdMessageType,
+    RecordingMode,
+    VideoMode,
+)
 from .chime import Chime, ChimeRingSetting
 from .doorlock import DoorLock, Doorlock
 from .event import Event, EventType, SmartDetectType
@@ -79,6 +89,9 @@ __all__ = [
     "FobArmControlSettings",
     "FobKeypadSettings",
     "KeypadFob",
+    "LCD_MESSAGE_MAX_TEXT_LENGTH",
+    "LcdMessage",
+    "LcdMessageType",
     "Light",
     "LightMode",
     "LinkStation",

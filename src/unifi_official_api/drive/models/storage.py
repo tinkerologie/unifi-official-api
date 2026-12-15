@@ -16,6 +16,21 @@ from .base import (
     is_blank_or_none,
 )
 
+_BAD_SECTOR_KEYS: Final[tuple[str, ...]] = (
+    "bad_sectors",
+    "badSectors",
+    "reallocatedSectors",
+    "uncorrectableSectors",
+    "badSectorCount",
+)
+
+_POOL_RAID_LEVEL_KEYS: Final[tuple[str, ...]] = (
+    "raidLevel",
+    "raid_level",
+    "raidType",
+    "raid",
+)
+
 _SMART_FIELD_RULES: Final[tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]] = (
     (
         "smart_status",
@@ -39,8 +54,8 @@ _SMART_FIELD_RULES: Final[tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ..
     ),
     (
         "bad_sectors",
-        ("bad_sectors", "badSectors", "reallocatedSectors", "uncorrectableSectors"),
-        ("bad_sectors", "badSectors", "reallocatedSectors", "uncorrectableSectors"),
+        _BAD_SECTOR_KEYS,
+        _BAD_SECTOR_KEYS,
     ),
 )
 
@@ -62,7 +77,7 @@ class DriveStoragePool(DriveBaseModel):
     name: str | None = None
     raid_level: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("raidLevel", "raid_level", "raidType", "raid"),
+        validation_alias=AliasChoices(*_POOL_RAID_LEVEL_KEYS),
     )
     type: str | None = None
     status: str | None = None
@@ -74,11 +89,12 @@ class DriveStoragePool(DriveBaseModel):
             "capacityBytes",
             "totalSize",
             "size",
+            "capacity",
         ),
     )
     used_bytes: BlankAsNoneInt = Field(
         default=None,
-        validation_alias=AliasChoices("usedBytes", "used_bytes", "usedSize", "used"),
+        validation_alias=AliasChoices("usedBytes", "used_bytes", "usedSize", "used", "usage"),
     )
     free_bytes: BlankAsNoneInt = Field(
         default=None,
@@ -91,13 +107,45 @@ class DriveStoragePool(DriveBaseModel):
         ),
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _resolve_raid_level(cls, data: Any) -> Any:
+        """Resolve RAID level from raidGroups or preferLevel when explicit keys are absent."""
+        if not isinstance(data, Mapping):
+            return data
+        if any(not is_blank_or_none(data.get(key)) for key in _POOL_RAID_LEVEL_KEYS):
+            return data
+
+        fallback: str | None = None
+        raid_groups = data.get("raidGroups")
+        if isinstance(raid_groups, list):
+            for group in raid_groups:
+                if not isinstance(group, Mapping) or group.get("isSSDCache") is True:
+                    continue
+                level = group.get("currentLevel")
+                if isinstance(level, str) and level.strip():
+                    fallback = level
+                    break
+        if fallback is None:
+            prefer_level = data.get("preferLevel")
+            if isinstance(prefer_level, str) and prefer_level.strip():
+                fallback = prefer_level
+        if fallback is None:
+            return data
+
+        copied = dict(data)
+        for key in _POOL_RAID_LEVEL_KEYS:
+            copied.pop(key, None)
+        copied["raid_level"] = fallback
+        return copied
+
 
 class DrivePhysicalDisk(DriveBaseModel):
     """Physical drive bay / disk telemetry returned by ``GET /proxy/drive/api/v2/storage``."""
 
     bay: BlankAsNoneIntOrStr = Field(
         default=None,
-        validation_alias=AliasChoices("bay", "slot", "bayNumber", "slotNumber"),
+        validation_alias=AliasChoices("bay", "slot", "bayNumber", "slotNumber", "slotId"),
     )
     id: str | None = None
     name: str | None = None
@@ -111,7 +159,10 @@ class DrivePhysicalDisk(DriveBaseModel):
         default=None,
         validation_alias=AliasChoices("type", "diskType", "mediaType"),
     )
-    status: str | None = None
+    status: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("status", "state"),
+    )
     capacity_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices(
@@ -140,14 +191,21 @@ class DrivePhysicalDisk(DriveBaseModel):
     )
     bad_sectors: BlankAsNoneInt = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "badSectors",
-            "bad_sectors",
-            "reallocatedSectors",
-            "uncorrectableSectors",
-        ),
+        validation_alias=AliasChoices(*_BAD_SECTOR_KEYS),
     )
     smart: BlankAsNoneDict = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fallback_status_from_state(cls, data: Any) -> Any:
+        """Drop a blank ``status`` when ``state`` carries a value so ``AliasChoices`` uses it."""
+        if not isinstance(data, Mapping):
+            return data
+        if is_blank_or_none(data.get("status")) and not is_blank_or_none(data.get("state")):
+            copied = dict(data)
+            copied.pop("status", None)
+            return copied
+        return data
 
     @model_validator(mode="before")
     @classmethod
@@ -180,7 +238,7 @@ class DriveCacheSlot(DriveBaseModel):
 
     slot: BlankAsNoneIntOrStr = Field(
         default=None,
-        validation_alias=AliasChoices("slot", "bay", "slotNumber"),
+        validation_alias=AliasChoices("slot", "bay", "slotNumber", "slotId"),
     )
     id: str | None = None
     model: str | None = None
