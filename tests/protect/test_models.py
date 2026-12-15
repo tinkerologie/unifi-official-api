@@ -114,6 +114,20 @@ class TestCameraModel:
         with pytest.raises(ValidationError):
             LcdMessage.model_validate({"type": "DO_NOT_DISTURB", "resetAt": True})
 
+    @pytest.mark.parametrize("raw_lcd", [{}, {"type": None}, {"type": "   "}])
+    def test_camera_empty_or_typeless_lcd_message_normalizes_to_none(
+        self, raw_lcd: dict[str, Any]
+    ) -> None:
+        """Non-doorbell or idle cameras returning empty/typeless lcdMessage parse as None."""
+        camera = Camera.model_validate(
+            {
+                "id": "cam-bullet-1",
+                "mac": "11:22:33:44:55:66",
+                "lcdMessage": raw_lcd,
+            }
+        )
+        assert camera.lcd_message is None
+
 
 class TestSensorModel:
     """Tests for Sensor model."""

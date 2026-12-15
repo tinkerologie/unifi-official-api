@@ -7,9 +7,10 @@ from typing import Any
 
 import pytest
 from aioresponses import aioresponses
+from yarl import URL
 
 from unifi_official_api import ApiKeyAuth, ConnectionType
-from unifi_official_api.exceptions import UniFiUnsupportedError
+from unifi_official_api.exceptions import UniFiResponseError, UniFiUnsupportedError
 from unifi_official_api.protect import UniFiProtectClient
 from unifi_official_api.protect.models import LcdMessageType, LightMode, RecordingMode
 
@@ -93,7 +94,7 @@ class TestCamerasEndpoint:
         assert camera.lcd_message is not None
         assert camera.lcd_message.type == LcdMessageType.DO_NOT_DISTURB
         assert camera.lcd_message.reset_at == 1797239714442
-        sent = mock_aioresponse.requests[("PATCH", next(iter(mock_aioresponse.requests))[1])][0]
+        sent = mock_aioresponse.requests[("PATCH", URL(url))][0]
         assert sent.kwargs["json"] == {"lcdMessage": {"type": "DO_NOT_DISTURB"}}
         assert "resetAt" not in sent.kwargs["json"]["lcdMessage"]
 
@@ -232,6 +233,37 @@ class TestCamerasEndpoint:
         with pytest.raises(ValueError):
             await protect_client.cameras.set_lcd_message("cam-1", message_type, **kwargs)
         assert mock_aioresponse.requests == {}
+
+    async def test_cameras_set_lcd_message_data_envelope_and_http_error(
+        self,
+        protect_client: UniFiProtectClient,
+        mock_aioresponse: aioresponses,
+        sample_camera: dict[str, Any],
+    ) -> None:
+        """set_lcd_message unwraps data envelopes and propagates HTTP errors."""
+        camera_id = sample_camera["id"]
+        url = f"https://192.168.1.1/proxy/protect/integration/v1/cameras/{camera_id}"
+        mock_aioresponse.patch(
+            url,
+            payload={
+                "data": {
+                    **sample_camera,
+                    "lcdMessage": {"type": "CUSTOM_MESSAGE", "text": "Hi"},
+                }
+            },
+        )
+        camera = await protect_client.cameras.set_lcd_message(
+            camera_id, LcdMessageType.CUSTOM_MESSAGE, text="Hi"
+        )
+        assert camera.lcd_message is not None
+        assert camera.lcd_message.text == "Hi"
+
+        mock_aioresponse.patch(url, status=400, payload={"error": "bad request"})
+        with pytest.raises(UniFiResponseError) as err:
+            await protect_client.cameras.set_lcd_message(
+                camera_id, LcdMessageType.CUSTOM_MESSAGE, text="Hi"
+            )
+        assert err.value.status_code == 400
 
 
 class TestSensorsEndpoint:

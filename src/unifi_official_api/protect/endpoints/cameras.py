@@ -31,8 +31,63 @@ _VALID_LCD_MESSAGE_TYPES: Final[frozenset[LcdMessageType]] = frozenset(
 class _UnsetType:
     """Sentinel distinguishing an omitted optional argument from ``None``."""
 
+    __slots__ = ()
+
 
 _UNSET: Final = _UnsetType()
+
+
+def _build_lcd_message_payload(
+    message_type: LcdMessageType | str,
+    *,
+    text: str | None = None,
+    reset_at: int | datetime | _UnsetType | None = _UNSET,
+) -> dict[str, Any]:
+    """Validate and serialize a Protect ``lcdMessage`` PATCH payload."""
+    resolved_type = (
+        message_type if isinstance(message_type, LcdMessageType) else LcdMessageType(message_type)
+    )
+    if resolved_type not in _VALID_LCD_MESSAGE_TYPES:
+        raise ValueError(f"Unsupported LCD message type: {message_type!r}")
+
+    payload: dict[str, Any] = {"type": resolved_type.value}
+
+    if resolved_type is LcdMessageType.CUSTOM_MESSAGE:
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("CUSTOM_MESSAGE requires non-empty text")
+        if len(text) > LCD_MESSAGE_MAX_TEXT_LENGTH:
+            raise ValueError(
+                f"CUSTOM_MESSAGE text must be at most {LCD_MESSAGE_MAX_TEXT_LENGTH} characters"
+            )
+        payload["text"] = text
+    elif resolved_type is LcdMessageType.IMAGE:
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("IMAGE requires a non-empty animation asset ID")
+        payload["text"] = text
+    elif text is not None:
+        raise ValueError(f"{resolved_type.value} does not accept custom text")
+
+    if not isinstance(reset_at, _UnsetType):
+        if reset_at is None:
+            payload["resetAt"] = None
+        elif isinstance(reset_at, datetime):
+            if reset_at.tzinfo is None or reset_at.utcoffset() is None:
+                raise ValueError("reset_at datetime must be timezone-aware")
+            ms = int(reset_at.timestamp() * 1000)
+            if ms < 0:
+                raise ValueError("reset_at must not be before the Unix epoch")
+            payload["resetAt"] = ms
+        elif isinstance(reset_at, int) and not isinstance(reset_at, bool):
+            if reset_at < 0:
+                raise ValueError("reset_at must be a non-negative Unix millisecond timestamp")
+            payload["resetAt"] = reset_at
+        else:
+            raise ValueError(
+                "reset_at must be None, an integer Unix millisecond timestamp, "
+                "or a timezone-aware datetime"
+            )
+
+    return payload
 
 
 class CamerasEndpoint:
@@ -520,49 +575,5 @@ class CamerasEndpoint:
                 the Protect LCD wire contract.
 
         """
-        resolved_type = (
-            message_type
-            if isinstance(message_type, LcdMessageType)
-            else LcdMessageType(message_type)
-        )
-        if resolved_type not in _VALID_LCD_MESSAGE_TYPES:
-            raise ValueError(f"Unsupported LCD message type: {message_type!r}")
-
-        payload: dict[str, Any] = {"type": resolved_type.value}
-
-        if resolved_type is LcdMessageType.CUSTOM_MESSAGE:
-            if not isinstance(text, str) or not text.strip():
-                raise ValueError("CUSTOM_MESSAGE requires non-empty text")
-            if len(text) > LCD_MESSAGE_MAX_TEXT_LENGTH:
-                raise ValueError(
-                    f"CUSTOM_MESSAGE text must be at most {LCD_MESSAGE_MAX_TEXT_LENGTH} characters"
-                )
-            payload["text"] = text
-        elif resolved_type is LcdMessageType.IMAGE:
-            if not isinstance(text, str) or not text.strip():
-                raise ValueError("IMAGE requires a non-empty animation asset ID")
-            payload["text"] = text
-        elif text is not None:
-            raise ValueError(f"{resolved_type.value} does not accept custom text")
-
-        if not isinstance(reset_at, _UnsetType):
-            if reset_at is None:
-                payload["resetAt"] = None
-            elif isinstance(reset_at, datetime):
-                if reset_at.tzinfo is None or reset_at.utcoffset() is None:
-                    raise ValueError("reset_at datetime must be timezone-aware")
-                ms = int(reset_at.timestamp() * 1000)
-                if ms < 0:
-                    raise ValueError("reset_at must not be before the Unix epoch")
-                payload["resetAt"] = ms
-            elif isinstance(reset_at, int) and not isinstance(reset_at, bool):
-                if reset_at < 0:
-                    raise ValueError("reset_at must be a non-negative Unix millisecond timestamp")
-                payload["resetAt"] = reset_at
-            else:
-                raise ValueError(
-                    "reset_at must be None, an integer Unix millisecond timestamp, "
-                    "or a timezone-aware datetime"
-                )
-
+        payload = _build_lcd_message_payload(message_type, text=text, reset_at=reset_at)
         return await self.update(camera_id, site_id, lcdMessage=payload)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Final
@@ -180,6 +181,16 @@ class Camera(BaseModel):
     lcd_message: LcdMessage | None = Field(default=None, alias="lcdMessage")
 
     model_config = {"populate_by_name": True, "extra": "allow"}
+
+    @field_validator("lcd_message", mode="before")
+    @classmethod
+    def _normalize_empty_lcd_message(cls, value: Any) -> Any:
+        """Treat empty or typeless ``lcdMessage`` objects (e.g. ``{}``) as idle ``None``."""
+        if isinstance(value, Mapping):
+            msg_type = value.get("type")
+            if msg_type is None or (isinstance(msg_type, str) and not msg_type.strip()):
+                return None
+        return value
 
     @property
     def display_name(self) -> str:

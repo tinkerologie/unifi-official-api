@@ -16,6 +16,21 @@ from .base import (
     is_blank_or_none,
 )
 
+_BAD_SECTOR_KEYS: Final[tuple[str, ...]] = (
+    "bad_sectors",
+    "badSectors",
+    "reallocatedSectors",
+    "uncorrectableSectors",
+    "badSectorCount",
+)
+
+_POOL_RAID_LEVEL_KEYS: Final[tuple[str, ...]] = (
+    "raidLevel",
+    "raid_level",
+    "raidType",
+    "raid",
+)
+
 _SMART_FIELD_RULES: Final[tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]] = (
     (
         "smart_status",
@@ -39,28 +54,9 @@ _SMART_FIELD_RULES: Final[tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ..
     ),
     (
         "bad_sectors",
-        (
-            "bad_sectors",
-            "badSectors",
-            "reallocatedSectors",
-            "uncorrectableSectors",
-            "badSectorCount",
-        ),
-        (
-            "bad_sectors",
-            "badSectors",
-            "reallocatedSectors",
-            "uncorrectableSectors",
-            "badSectorCount",
-        ),
+        _BAD_SECTOR_KEYS,
+        _BAD_SECTOR_KEYS,
     ),
-)
-
-_POOL_RAID_LEVEL_KEYS: Final[tuple[str, ...]] = (
-    "raidLevel",
-    "raid_level",
-    "raidType",
-    "raid",
 )
 
 _COLLECTION_ALIASES: Final[tuple[tuple[str, ...], ...]] = (
@@ -81,7 +77,7 @@ class DriveStoragePool(DriveBaseModel):
     name: str | None = None
     raid_level: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("raidLevel", "raid_level", "raidType", "raid"),
+        validation_alias=AliasChoices(*_POOL_RAID_LEVEL_KEYS),
     )
     type: str | None = None
     status: str | None = None
@@ -195,32 +191,33 @@ class DrivePhysicalDisk(DriveBaseModel):
     )
     bad_sectors: BlankAsNoneInt = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "badSectors",
-            "bad_sectors",
-            "reallocatedSectors",
-            "uncorrectableSectors",
-            "badSectorCount",
-        ),
+        validation_alias=AliasChoices(*_BAD_SECTOR_KEYS),
     )
     smart: BlankAsNoneDict = None
 
     @model_validator(mode="before")
     @classmethod
-    def _flatten_smart(cls, data: Any) -> Any:
-        """Flatten nested ``smart`` attributes and fallback ``state`` without mutating."""
+    def _fallback_status_from_state(cls, data: Any) -> Any:
+        """Drop a blank ``status`` when ``state`` carries a value so ``AliasChoices`` uses it."""
         if not isinstance(data, Mapping):
             return data
-
-        copied: dict[str, Any] | None = None
         if is_blank_or_none(data.get("status")) and not is_blank_or_none(data.get("state")):
             copied = dict(data)
             copied.pop("status", None)
+            return copied
+        return data
 
+    @model_validator(mode="before")
+    @classmethod
+    def _flatten_smart(cls, data: Any) -> Any:
+        """Flatten nested ``smart`` attributes into absent top-level fields without mutating."""
+        if not isinstance(data, Mapping):
+            return data
         smart = data.get("smart")
         if not isinstance(smart, Mapping):
-            return copied if copied is not None else data
+            return data
 
+        copied: dict[str, Any] | None = None
         for target_key, top_keys, smart_keys in _SMART_FIELD_RULES:
             if any(not is_blank_or_none(data.get(key)) for key in top_keys):
                 continue
