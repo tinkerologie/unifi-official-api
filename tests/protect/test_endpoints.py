@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from aioresponses import aioresponses
 
+from unifi_official_api import ApiKeyAuth, ConnectionType
 from unifi_official_api.exceptions import UniFiUnsupportedError
 from unifi_official_api.protect import UniFiProtectClient
-from unifi_official_api.protect.models import LightMode, RecordingMode
+from unifi_official_api.protect.models import LcdMessageType, LightMode, RecordingMode
 
 
 class TestCamerasEndpoint:
@@ -62,6 +64,174 @@ class TestCamerasEndpoint:
 
         snapshot = await protect_client.cameras.get_snapshot(camera_id)
         assert snapshot == b"fake_image_data"
+
+    async def test_cameras_set_lcd_message_omitted_reset_at(
+        self,
+        protect_client: UniFiProtectClient,
+        mock_aioresponse: aioresponses,
+        sample_camera: dict[str, Any],
+    ) -> None:
+        """Omitting reset_at omits resetAt from the PATCH payload."""
+        camera_id = sample_camera["id"]
+        url = f"https://192.168.1.1/proxy/protect/integration/v1/cameras/{camera_id}"
+        mock_aioresponse.patch(
+            url,
+            payload={
+                **sample_camera,
+                "lcdMessage": {
+                    "type": "DO_NOT_DISTURB",
+                    "text": "DO NOT DISTURB",
+                    "resetAt": 1797239714442,
+                },
+            },
+        )
+
+        camera = await protect_client.cameras.set_lcd_message(
+            camera_id,
+            LcdMessageType.DO_NOT_DISTURB,
+        )
+        assert camera.lcd_message is not None
+        assert camera.lcd_message.type == LcdMessageType.DO_NOT_DISTURB
+        assert camera.lcd_message.reset_at == 1797239714442
+        sent = mock_aioresponse.requests[("PATCH", next(iter(mock_aioresponse.requests))[1])][0]
+        assert sent.kwargs["json"] == {"lcdMessage": {"type": "DO_NOT_DISTURB"}}
+        assert "resetAt" not in sent.kwargs["json"]["lcdMessage"]
+
+    async def test_cameras_set_lcd_message_explicit_null_and_timed_datetime(
+        self,
+        protect_client: UniFiProtectClient,
+        mock_aioresponse: aioresponses,
+        sample_camera: dict[str, Any],
+    ) -> None:
+        """Explicit None sends JSON null; aware datetime serializes to Unix milliseconds."""
+        camera_id = sample_camera["id"]
+        url = f"https://192.168.1.1/proxy/protect/integration/v1/cameras/{camera_id}"
+        mock_aioresponse.patch(
+            url,
+            payload={
+                **sample_camera,
+                "lcdMessage": {"type": "LEAVE_PACKAGE_AT_DOOR", "resetAt": None},
+            },
+        )
+        camera_forever = await protect_client.cameras.set_lcd_message(
+            camera_id,
+            "LEAVE_PACKAGE_AT_DOOR",
+            reset_at=None,
+        )
+        assert camera_forever.lcd_message is not None
+        assert camera_forever.lcd_message.type == LcdMessageType.LEAVE_PACKAGE_AT_DOOR
+        assert camera_forever.lcd_message.reset_at is None
+
+        deadline = datetime(2026, 12, 14, 9, 15, 14, 442000, tzinfo=UTC)
+        expected_ms = int(deadline.timestamp() * 1000)
+        mock_aioresponse.patch(
+            url,
+            payload={
+                **sample_camera,
+                "lcdMessage": {
+                    "type": "CUSTOM_MESSAGE",
+                    "text": "Line 1\nLine 2",
+                    "resetAt": expected_ms,
+                },
+            },
+        )
+        camera_timed = await protect_client.cameras.set_lcd_message(
+            camera_id,
+            LcdMessageType.CUSTOM_MESSAGE,
+            text="Line 1\nLine 2",
+            reset_at=deadline,
+        )
+        assert camera_timed.lcd_message is not None
+        assert camera_timed.lcd_message.text == "Line 1\nLine 2"
+        assert camera_timed.lcd_message.reset_at == expected_ms
+
+        calls = next(iter(mock_aioresponse.requests.values()))
+        assert calls[0].kwargs["json"] == {
+            "lcdMessage": {"type": "LEAVE_PACKAGE_AT_DOOR", "resetAt": None}
+        }
+        assert calls[1].kwargs["json"] == {
+            "lcdMessage": {
+                "type": "CUSTOM_MESSAGE",
+                "text": "Line 1\nLine 2",
+                "resetAt": expected_ms,
+            }
+        }
+
+    async def test_cameras_set_lcd_message_image_remote_and_fallback_get(
+        self,
+        mock_aioresponse: aioresponses,
+        sample_camera: dict[str, Any],
+    ) -> None:
+        """IMAGE supports remote routing and falls back to GET when PATCH returns empty."""
+        camera_id = sample_camera["id"]
+        image_id = "34225b30-fe6a-11af-1690-29424bd911c2.png"
+        url = (
+            "https://api.ui.com/v1/connector/consoles/console-1"
+            f"/protect/integration/v1/cameras/{camera_id}"
+        )
+        mock_aioresponse.patch(url, payload={})
+        mock_aioresponse.get(
+            url,
+            payload={
+                **sample_camera,
+                "lcdMessage": {"type": "IMAGE", "text": image_id, "resetAt": 1797239950459},
+            },
+        )
+
+        async with UniFiProtectClient(
+            auth=ApiKeyAuth(api_key="cloud-key"),
+            connection_type=ConnectionType.REMOTE,
+            console_id="console-1",
+        ) as remote_client:
+            camera = await remote_client.cameras.set_lcd_message(
+                camera_id,
+                LcdMessageType.IMAGE,
+                text=image_id,
+                reset_at=1797239950459,
+                site_id="ignored-site",
+            )
+
+        assert camera.lcd_message is not None
+        assert camera.lcd_message.type == LcdMessageType.IMAGE
+        assert camera.lcd_message.text == image_id
+        assert camera.lcd_message.reset_at == 1797239950459
+
+    @pytest.mark.parametrize(
+        ("message_type", "kwargs"),
+        [
+            (LcdMessageType.UNKNOWN, {}),
+            ("NOT_A_TYPE", {}),
+            (LcdMessageType.CUSTOM_MESSAGE, {}),
+            (LcdMessageType.CUSTOM_MESSAGE, {"text": "   "}),
+            (LcdMessageType.CUSTOM_MESSAGE, {"text": "x" * 41}),
+            (LcdMessageType.IMAGE, {}),
+            (LcdMessageType.IMAGE, {"text": "  "}),
+            (LcdMessageType.DO_NOT_DISTURB, {"text": "Unexpected"}),
+            (LcdMessageType.LEAVE_PACKAGE_AT_DOOR, {"text": "Unexpected"}),
+            (
+                LcdMessageType.DO_NOT_DISTURB,
+                {"reset_at": datetime(2026, 12, 14, 9, 0, 0)},  # naive
+            ),
+            (
+                LcdMessageType.DO_NOT_DISTURB,
+                {"reset_at": datetime(1969, 12, 31, 23, 59, 59, tzinfo=UTC)},  # pre-epoch
+            ),
+            (LcdMessageType.DO_NOT_DISTURB, {"reset_at": True}),
+            (LcdMessageType.DO_NOT_DISTURB, {"reset_at": -1}),
+            (LcdMessageType.DO_NOT_DISTURB, {"reset_at": "1797239714442"}),
+        ],
+    )
+    async def test_cameras_set_lcd_message_validation_errors(
+        self,
+        protect_client: UniFiProtectClient,
+        mock_aioresponse: aioresponses,
+        message_type: Any,
+        kwargs: dict[str, Any],
+    ) -> None:
+        """Invalid LCD inputs raise ValueError before sending any HTTP request."""
+        with pytest.raises(ValueError):
+            await protect_client.cameras.set_lcd_message("cam-1", message_type, **kwargs)
+        assert mock_aioresponse.requests == {}
 
 
 class TestSensorsEndpoint:

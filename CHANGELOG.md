@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-15
+
+### Added
+
+- Add typed Protect doorbell LCD message support: `LcdMessageType`, `LcdMessage`, `LCD_MESSAGE_MAX_TEXT_LENGTH`, `Camera.lcd_message` (aliased to `lcdMessage`), new `CameraType` entries (`UVC G4 Doorbell Pro PoE`, `UVC G6 Entry`, `UVC G6 Pro Entry`), and `CamerasEndpoint.set_lcd_message()` supporting `DO_NOT_DISTURB`, `LEAVE_PACKAGE_AT_DOOR`, `CUSTOM_MESSAGE`, and `IMAGE` with three-state `resetAt` serialization (omitted, explicit JSON `null`, or Unix milliseconds from `int` / timezone-aware `datetime`) (tinkerologie/ha-unifi-insights#497).
+
+### Fixed
+
+- Map UNAS Pro 4 firmware 6.1.8 Drive storage keys in `DrivePhysicalDisk` (`slotId` -> `bay`, `state` fallback -> `status`, `badSectorCount` -> `bad_sectors` including nested `smart`), `DriveCacheSlot` (`slotId` -> `slot`), and `DriveStoragePool` (`capacity` -> `total_bytes`, `usage` -> `used_bytes`, and non-cache `raidGroups[].currentLevel` / `preferLevel` fallback -> `raid_level`) while preserving existing alias precedence and `0` byte counts (tinkerologie/ha-unifi-insights#579, tinkerologie/ha-unifi-insights#580).
+
 ## [3.7.0] - 2026-12-14
 
 ### Added

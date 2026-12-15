@@ -5,6 +5,7 @@ from __future__ import annotations
 from .client import UniFiProtectClient
 from .endpoints import ProtectListResult
 from .models import (
+    LCD_MESSAGE_MAX_TEXT_LENGTH,
     NVR,
     AlarmHub,
     ApplicationInfo,
@@ -30,6 +31,8 @@ from .models import (
     FileType,
     Fob,
     KeypadFob,
+    LcdMessage,
+    LcdMessageType,
     Light,
     LightMode,
     LinkStation,
@@ -108,6 +111,9 @@ __all__ = [
     "FileType",
     "Fob",
     "KeypadFob",
+    "LCD_MESSAGE_MAX_TEXT_LENGTH",
+    "LcdMessage",
+    "LcdMessageType",
     "Light",
     "LightMode",
     "LinkStation",

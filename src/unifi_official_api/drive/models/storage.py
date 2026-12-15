@@ -39,9 +39,28 @@ _SMART_FIELD_RULES: Final[tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ..
     ),
     (
         "bad_sectors",
-        ("bad_sectors", "badSectors", "reallocatedSectors", "uncorrectableSectors"),
-        ("bad_sectors", "badSectors", "reallocatedSectors", "uncorrectableSectors"),
+        (
+            "bad_sectors",
+            "badSectors",
+            "reallocatedSectors",
+            "uncorrectableSectors",
+            "badSectorCount",
+        ),
+        (
+            "bad_sectors",
+            "badSectors",
+            "reallocatedSectors",
+            "uncorrectableSectors",
+            "badSectorCount",
+        ),
     ),
+)
+
+_POOL_RAID_LEVEL_KEYS: Final[tuple[str, ...]] = (
+    "raidLevel",
+    "raid_level",
+    "raidType",
+    "raid",
 )
 
 _COLLECTION_ALIASES: Final[tuple[tuple[str, ...], ...]] = (
@@ -74,11 +93,12 @@ class DriveStoragePool(DriveBaseModel):
             "capacityBytes",
             "totalSize",
             "size",
+            "capacity",
         ),
     )
     used_bytes: BlankAsNoneInt = Field(
         default=None,
-        validation_alias=AliasChoices("usedBytes", "used_bytes", "usedSize", "used"),
+        validation_alias=AliasChoices("usedBytes", "used_bytes", "usedSize", "used", "usage"),
     )
     free_bytes: BlankAsNoneInt = Field(
         default=None,
@@ -91,13 +111,45 @@ class DriveStoragePool(DriveBaseModel):
         ),
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _resolve_raid_level(cls, data: Any) -> Any:
+        """Resolve RAID level from raidGroups or preferLevel when explicit keys are absent."""
+        if not isinstance(data, Mapping):
+            return data
+        if any(not is_blank_or_none(data.get(key)) for key in _POOL_RAID_LEVEL_KEYS):
+            return data
+
+        fallback: str | None = None
+        raid_groups = data.get("raidGroups")
+        if isinstance(raid_groups, list):
+            for group in raid_groups:
+                if not isinstance(group, Mapping) or group.get("isSSDCache") is True:
+                    continue
+                level = group.get("currentLevel")
+                if isinstance(level, str) and level.strip():
+                    fallback = level
+                    break
+        if fallback is None:
+            prefer_level = data.get("preferLevel")
+            if isinstance(prefer_level, str) and prefer_level.strip():
+                fallback = prefer_level
+        if fallback is None:
+            return data
+
+        copied = dict(data)
+        for key in _POOL_RAID_LEVEL_KEYS:
+            copied.pop(key, None)
+        copied["raid_level"] = fallback
+        return copied
+
 
 class DrivePhysicalDisk(DriveBaseModel):
     """Physical drive bay / disk telemetry returned by ``GET /proxy/drive/api/v2/storage``."""
 
     bay: BlankAsNoneIntOrStr = Field(
         default=None,
-        validation_alias=AliasChoices("bay", "slot", "bayNumber", "slotNumber"),
+        validation_alias=AliasChoices("bay", "slot", "bayNumber", "slotNumber", "slotId"),
     )
     id: str | None = None
     name: str | None = None
@@ -111,7 +163,10 @@ class DrivePhysicalDisk(DriveBaseModel):
         default=None,
         validation_alias=AliasChoices("type", "diskType", "mediaType"),
     )
-    status: str | None = None
+    status: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("status", "state"),
+    )
     capacity_bytes: BlankAsNoneInt = Field(
         default=None,
         validation_alias=AliasChoices(
@@ -145,6 +200,7 @@ class DrivePhysicalDisk(DriveBaseModel):
             "bad_sectors",
             "reallocatedSectors",
             "uncorrectableSectors",
+            "badSectorCount",
         ),
     )
     smart: BlankAsNoneDict = None
@@ -152,14 +208,19 @@ class DrivePhysicalDisk(DriveBaseModel):
     @model_validator(mode="before")
     @classmethod
     def _flatten_smart(cls, data: Any) -> Any:
-        """Flatten nested ``smart`` attributes into absent top-level fields without mutating."""
+        """Flatten nested ``smart`` attributes and fallback ``state`` without mutating."""
         if not isinstance(data, Mapping):
-            return data
-        smart = data.get("smart")
-        if not isinstance(smart, Mapping):
             return data
 
         copied: dict[str, Any] | None = None
+        if is_blank_or_none(data.get("status")) and not is_blank_or_none(data.get("state")):
+            copied = dict(data)
+            copied.pop("status", None)
+
+        smart = data.get("smart")
+        if not isinstance(smart, Mapping):
+            return copied if copied is not None else data
+
         for target_key, top_keys, smart_keys in _SMART_FIELD_RULES:
             if any(not is_blank_or_none(data.get(key)) for key in top_keys):
                 continue
@@ -180,7 +241,7 @@ class DriveCacheSlot(DriveBaseModel):
 
     slot: BlankAsNoneIntOrStr = Field(
         default=None,
-        validation_alias=AliasChoices("slot", "bay", "slotNumber"),
+        validation_alias=AliasChoices("slot", "bay", "slotNumber", "slotId"),
     )
     id: str | None = None
     model: str | None = None

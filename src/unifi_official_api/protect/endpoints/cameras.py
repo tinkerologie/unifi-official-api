@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from ...validation import created_record, require_record, written_record
-from ..models import Camera, RecordingMode
+from ..models import LCD_MESSAGE_MAX_TEXT_LENGTH, Camera, LcdMessageType, RecordingMode
 from ..models.files import RTSPSStream, TalkbackSession
 from ._listing import ProtectListResult, parse_listing
 
@@ -17,6 +18,21 @@ _LOGGER = logging.getLogger(__name__)
 
 SnapshotChannel = Literal["main", "package"]
 _SNAPSHOT_CHANNELS: frozenset[str] = frozenset(get_args(SnapshotChannel))
+_VALID_LCD_MESSAGE_TYPES: Final[frozenset[LcdMessageType]] = frozenset(
+    {
+        LcdMessageType.DO_NOT_DISTURB,
+        LcdMessageType.LEAVE_PACKAGE_AT_DOOR,
+        LcdMessageType.CUSTOM_MESSAGE,
+        LcdMessageType.IMAGE,
+    }
+)
+
+
+class _UnsetType:
+    """Sentinel distinguishing an omitted optional argument from ``None``."""
+
+
+_UNSET: Final = _UnsetType()
 
 
 class CamerasEndpoint:
@@ -470,3 +486,83 @@ class CamerasEndpoint:
 
         """
         return await self.update(camera_id, site_id, videoMode=mode)
+
+    async def set_lcd_message(
+        self,
+        camera_id: str,
+        message_type: LcdMessageType | str,
+        *,
+        text: str | None = None,
+        reset_at: int | datetime | _UnsetType | None = _UNSET,
+        site_id: str | None = None,
+    ) -> Camera:
+        """
+        Set a doorbell LCD message on a supported Protect camera.
+
+        Args:
+            camera_id: The camera ID.
+            message_type: One of ``DO_NOT_DISTURB``, ``LEAVE_PACKAGE_AT_DOOR``,
+                ``CUSTOM_MESSAGE``, or ``IMAGE``.
+            text: Message text for ``CUSTOM_MESSAGE`` (1-40 chars) or animation
+                file ID for ``IMAGE``. Must be omitted for built-in presets.
+            reset_at: Expiration control:
+                - Omit to let the console apply its default timeout.
+                - Pass ``None`` to send JSON ``null`` (display indefinitely).
+                - Pass a non-negative integer Unix millisecond timestamp or a
+                  timezone-aware ``datetime`` (serialized to Unix milliseconds).
+            site_id: The site ID (required for REMOTE connections, ignored for LOCAL).
+
+        Returns:
+            The updated camera.
+
+        Raises:
+            ValueError: If ``message_type``, ``text``, or ``reset_at`` violates
+                the Protect LCD wire contract.
+
+        """
+        resolved_type = (
+            message_type
+            if isinstance(message_type, LcdMessageType)
+            else LcdMessageType(message_type)
+        )
+        if resolved_type not in _VALID_LCD_MESSAGE_TYPES:
+            raise ValueError(f"Unsupported LCD message type: {message_type!r}")
+
+        payload: dict[str, Any] = {"type": resolved_type.value}
+
+        if resolved_type is LcdMessageType.CUSTOM_MESSAGE:
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("CUSTOM_MESSAGE requires non-empty text")
+            if len(text) > LCD_MESSAGE_MAX_TEXT_LENGTH:
+                raise ValueError(
+                    f"CUSTOM_MESSAGE text must be at most {LCD_MESSAGE_MAX_TEXT_LENGTH} characters"
+                )
+            payload["text"] = text
+        elif resolved_type is LcdMessageType.IMAGE:
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("IMAGE requires a non-empty animation asset ID")
+            payload["text"] = text
+        elif text is not None:
+            raise ValueError(f"{resolved_type.value} does not accept custom text")
+
+        if not isinstance(reset_at, _UnsetType):
+            if reset_at is None:
+                payload["resetAt"] = None
+            elif isinstance(reset_at, datetime):
+                if reset_at.tzinfo is None or reset_at.utcoffset() is None:
+                    raise ValueError("reset_at datetime must be timezone-aware")
+                ms = int(reset_at.timestamp() * 1000)
+                if ms < 0:
+                    raise ValueError("reset_at must not be before the Unix epoch")
+                payload["resetAt"] = ms
+            elif isinstance(reset_at, int) and not isinstance(reset_at, bool):
+                if reset_at < 0:
+                    raise ValueError("reset_at must be a non-negative Unix millisecond timestamp")
+                payload["resetAt"] = reset_at
+            else:
+                raise ValueError(
+                    "reset_at must be None, an integer Unix millisecond timestamp, "
+                    "or a timezone-aware datetime"
+                )
+
+        return await self.update(camera_id, site_id, lcdMessage=payload)

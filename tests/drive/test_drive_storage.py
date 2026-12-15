@@ -575,3 +575,154 @@ async def test_get_storage_propagates_proxy_and_http_errors() -> None:
                 with pytest.raises(UniFiResponseError) as server_exc:
                     await client.get_storage()
                 assert server_exc.value.status_code == 503
+
+
+def test_unas_pro_4_firmware_618_storage_aliases_and_fallbacks() -> None:
+    """UNAS Pro 4 firmware 6.1.8 disk, cache slot, and LVM pool keys map cleanly."""
+    raw_payload: dict[str, Any] = {
+        "pools": [
+            {
+                "number": 1,
+                "id": "00000000-0000-4000-8000-000000000001",
+                "preferLevel": "raid5",
+                "type": "lvm",
+                "status": "fullyOperational",
+                "capacity": 7680000000000,
+                "usage": 1920000000000,
+                "raidGroups": [
+                    {
+                        "number": 0,
+                        "isSSDCache": True,
+                        "currentLevel": "raid1",
+                    },
+                    {
+                        "number": 1,
+                        "isSSDCache": False,
+                        "currentLevel": "raid6",
+                    },
+                ],
+            }
+        ],
+        "disks": [
+            {
+                "slotId": "1",
+                "type": "HDD",
+                "state": "optimal",
+                "model": "MODEL-A",
+                "size": 4000000000000,
+                "firmware": "FW1",
+                "serial": "REDACT01",
+                "temperature": 44,
+                "powerOnHours": 3918,
+                "badSectorCount": 0,
+                "healthScore": 5,
+            }
+        ],
+        "cacheSlots": [
+            {
+                "slotId": "1",
+                "type": "NVMe",
+            }
+        ],
+    }
+    original = deepcopy(raw_payload)
+
+    storage = DriveStorageInfo.model_validate(raw_payload)
+    assert raw_payload == original
+
+    pool = storage.pools[0]
+    assert pool.total_bytes == 7680000000000
+    assert pool.used_bytes == 1920000000000
+    assert pool.free_bytes is None
+    assert pool.raid_level == "raid6"
+
+    disk = storage.disks[0]
+    assert disk.bay == "1"
+    assert disk.status == "optimal"
+    assert disk.bad_sectors == 0
+    assert disk.capacity_bytes == 4000000000000
+    assert disk.temperature == 44
+    assert disk.power_on_hours == 3918
+
+    cache = storage.cache_slots[0]
+    assert cache.slot == "1"
+
+
+def test_unas_pro_4_alias_precedence_zero_values_and_raid_fallbacks() -> None:
+    """Existing alias precedence, zero byte counts, preferLevel, and nested SMART badSectorCount work."""
+    # Zero capacity/usage and preferLevel fallback when no non-cache raidGroup has currentLevel
+    pool_zero = DriveStoragePool.model_validate(
+        {
+            "capacity": 0,
+            "usage": 0,
+            "preferLevel": "raid5",
+            "raidGroups": [
+                "not-a-mapping",
+                {"isSSDCache": True, "currentLevel": "raid1"},
+                {"isSSDCache": False, "currentLevel": "  "},
+            ],
+        }
+    )
+    assert pool_zero.total_bytes == 0
+    assert pool_zero.used_bytes == 0
+    assert pool_zero.raid_level == "raid5"
+
+    # Explicit aliases win over new fallbacks
+    pool_explicit = DriveStoragePool.model_validate(
+        {
+            "totalBytes": 1000,
+            "capacity": 2000,
+            "usedBytes": 400,
+            "usage": 900,
+            "raidLevel": "raid10",
+            "preferLevel": "raid5",
+            "raidGroups": [{"isSSDCache": False, "currentLevel": "raid6"}],
+        }
+    )
+    assert pool_explicit.total_bytes == 1000
+    assert pool_explicit.used_bytes == 400
+    assert pool_explicit.raid_level == "raid10"
+
+    # Blank explicit raidLevel falls back to raidGroups / preferLevel
+    pool_blank_raid = DriveStoragePool.model_validate(
+        {
+            "raidLevel": "   ",
+            "preferLevel": "raid1",
+        }
+    )
+    assert pool_blank_raid.raid_level == "raid1"
+
+    # Disk alias precedence + blank status fallback to state + nested smart badSectorCount
+    disk_precedence = DrivePhysicalDisk.model_validate(
+        {
+            "bay": 2,
+            "slotId": "9",
+            "status": "ONLINE",
+            "state": "degraded",
+            "badSectors": 3,
+            "badSectorCount": 99,
+        }
+    )
+    assert disk_precedence.bay == 2
+    assert disk_precedence.status == "ONLINE"
+    assert disk_precedence.bad_sectors == 3
+
+    disk_blank_status = DrivePhysicalDisk.model_validate(
+        {
+            "slotId": "3",
+            "status": "  ",
+            "state": "degraded",
+            "smart": {"badSectorCount": 7},
+        }
+    )
+    assert disk_blank_status.bay == "3"
+    assert disk_blank_status.status == "degraded"
+    assert disk_blank_status.bad_sectors == 7
+
+    # Cache slot precedence: slot > slotId
+    cache_precedence = DriveCacheSlot.model_validate({"slot": 2, "slotId": "9"})
+    assert cache_precedence.slot == 2
+
+    # Non-mapping input to DriveStoragePool passes cleanly to Pydantic error
+    with pytest.raises(UniFiResponseError):
+        parse_record(DriveStoragePool, "not-a-mapping", "Storage pool")

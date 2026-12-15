@@ -36,7 +36,7 @@ import unifi_official_api.protect as protect_pkg
 from unifi_official_api import ApiKeyAuth, ConnectionType, LocalAuth, UniFiUnsupportedError
 from unifi_official_api.const import PROTECT_SPEC_VERSION
 from unifi_official_api.protect import UniFiProtectClient
-from unifi_official_api.protect.models import RecordingMode
+from unifi_official_api.protect.models import LcdMessageType, RecordingMode
 
 SPEC_PATH = (
     Path(__file__).parent.parent / "fixtures" / f"protect_openapi_{PROTECT_SPEC_VERSION}.json"
@@ -62,6 +62,7 @@ ARGUMENTS: dict[str, Any] = {
 # Per-method arguments where the generic ones would fail validation first.
 OVERRIDES: dict[str, dict[str, Any]] = {
     "application.upload_file": {"file_data": b"GIF89a", "filename": "a.gif"},
+    "cameras.set_lcd_message": {"message_type": LcdMessageType.DO_NOT_DISTURB},
     "cameras.set_recording_mode": {"mode": RecordingMode.ALWAYS},
     "cameras.set_video_mode": {"mode": "default"},
     "external_arm_profiles.update": {"title": "Updated"},
