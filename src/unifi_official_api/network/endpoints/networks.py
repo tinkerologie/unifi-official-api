@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 from ...const import ENDPOINT_NETWORKCONF
@@ -14,13 +15,30 @@ if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
 
 
+_NON_WAN_PURPOSES: frozenset[str] = frozenset(
+    {
+        "corporate",
+        "guest",
+        "vlan-only",
+        "remote-user-vpn",
+        "site-vpn",
+        "vpn-client",
+    }
+)
+_API_ERROR_CODE_RE = re.compile(r"api\.err\.[A-Za-z0-9_.]+")
+
+
 def _is_legacy_wan_record(item: dict[str, Any]) -> bool:
     """Return True when a classic networkconf record represents a WAN network."""
     purpose = item.get("purpose")
-    if isinstance(purpose, str) and purpose.strip().lower().startswith("wan"):
-        return True
+    if isinstance(purpose, str):
+        purpose_norm = purpose.strip().lower()
+        if purpose_norm.startswith("wan"):
+            return True
+        if purpose_norm in _NON_WAN_PURPOSES:
+            return False
     wan_group = item.get("wan_networkgroup")
-    return isinstance(wan_group, str) and bool(wan_group.strip())
+    return isinstance(wan_group, str) and wan_group.strip().lower().startswith("wan")
 
 
 class NetworksEndpoint:
@@ -270,7 +288,7 @@ class NetworksEndpoint:
                 if isinstance(rc, str) and rc.lower() == "error":
                     raw_msg = meta.get("msg")
                     cleaned_msg = raw_msg.strip() if isinstance(raw_msg, str) else ""
-                    meta_msg = cleaned_msg or None
+                    meta_msg = cleaned_msg if _API_ERROR_CODE_RE.fullmatch(cleaned_msg) else None
                     message = meta_msg or "UniFi Classic API returned an error"
                     raise UniFiAPIError(
                         message,
@@ -298,9 +316,10 @@ class NetworksEndpoint:
 
         Queries ``GET .../api/s/{site_name}/rest/networkconf`` via
         ``build_legacy_api_path`` (supporting both local and remote routing),
-        filters to WAN records (``purpose`` starting with ``"wan"`` or a
-        non-empty ``wan_networkgroup``), and projects only allowlisted non-secret
-        fields into ``LegacyWanConfig``.
+        filters to WAN records (``purpose`` starting with ``"wan"``, or when
+        ``purpose`` is absent/empty/unknown a ``wan_networkgroup`` starting with
+        ``"WAN"``, case-insensitive; known non-WAN purposes are always excluded),
+        and projects only allowlisted non-secret fields into ``LegacyWanConfig``.
 
         Args:
             site_name: The classic site name (for example ``default``).

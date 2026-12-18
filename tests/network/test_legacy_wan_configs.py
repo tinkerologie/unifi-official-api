@@ -614,6 +614,180 @@ class TestNetworksGetLegacyWanConfigs:
         assert len(configs) == 1
         assert configs[0].id == "wan-1"
 
+    @pytest.mark.parametrize(
+        ("record", "expected_included"),
+        [
+            (
+                {
+                    "_id": "vpn-wan-group",
+                    "purpose": "vpn-client",
+                    "wan_networkgroup": "WAN",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "corp-lan-group",
+                    "purpose": "corporate",
+                    "wan_networkgroup": "LAN",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "guest-wan2-group",
+                    "purpose": "guest",
+                    "wan_networkgroup": "WAN2",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "vlan-wan-group",
+                    "purpose": "vlan-only",
+                    "wan_networkgroup": "WAN",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "remote-vpn-wan-group",
+                    "purpose": "remote-user-vpn",
+                    "wan_networkgroup": "WAN",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "site-vpn-wan-group",
+                    "purpose": "site-vpn",
+                    "wan_networkgroup": "WAN",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "no-purpose-wan2",
+                    "wan_networkgroup": "WAN2",
+                },
+                True,
+            ),
+            (
+                {
+                    "_id": "unknown-purpose-wan",
+                    "purpose": "custom-uplink",
+                    "wan_networkgroup": "WAN",
+                },
+                True,
+            ),
+            (
+                {
+                    "_id": "unknown-purpose-lan",
+                    "purpose": "custom-segment",
+                    "wan_networkgroup": "LAN",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "no-purpose-lan",
+                    "wan_networkgroup": "LAN",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "empty-purpose-wan-lower",
+                    "purpose": "",
+                    "wan_networkgroup": "wan2",
+                },
+                True,
+            ),
+        ],
+        ids=[
+            "vpn-client-plus-wan-excluded",
+            "corporate-plus-lan-excluded",
+            "guest-plus-wan2-excluded",
+            "vlan-only-plus-wan-excluded",
+            "remote-user-vpn-plus-wan-excluded",
+            "site-vpn-plus-wan-excluded",
+            "no-purpose-plus-wan2-included",
+            "unknown-purpose-plus-wan-included",
+            "unknown-purpose-plus-lan-excluded",
+            "no-purpose-plus-lan-excluded",
+            "empty-purpose-plus-lowercase-wan-included",
+        ],
+    )
+    async def test_wan_filter_contradictory_and_edge_records(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+        record: dict[str, Any],
+        expected_included: bool,
+    ) -> None:
+        """Known non-WAN purposes exclude WAN groups; fallback requires WAN* group."""
+        mock_aioresponse.get(LOCAL_URL, status=200, payload={"data": [record]})
+
+        configs = await network_client.networks.get_legacy_wan_configs("default")
+
+        expected_ids = [record["_id"]] if expected_included else []
+        assert [cfg.id for cfg in configs] == expected_ids
+
+    @pytest.mark.parametrize(
+        "meta_msg",
+        [
+            "password=FAKE-NOT-A-SECRET",
+            "api.err.Invalid password=FAKE-NOT-A-SECRET",
+            "api.err.Bad\npassword=FAKE-NOT-A-SECRET",
+        ],
+        ids=["raw-secret", "prefix-plus-secret", "multiline-secret"],
+    )
+    async def test_classic_meta_rc_error_drops_non_code_msg(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+        meta_msg: str,
+    ) -> None:
+        """Arbitrary meta.msg values are replaced with a generic error and api_error_code=None."""
+        mock_aioresponse.get(
+            LOCAL_URL,
+            status=200,
+            payload={"meta": {"rc": "error", "msg": meta_msg}, "data": []},
+        )
+
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.networks.get_legacy_wan_configs("default")
+
+        exc = exc_info.value
+        assert type(exc) is UniFiAPIError
+        assert exc.status_code == 200
+        assert exc.message == "UniFi Classic API returned an error"
+        assert exc.api_error_code is None
+        assert "FAKE-NOT-A-SECRET" not in str(exc)
+        assert "FAKE-NOT-A-SECRET" not in repr(exc)
+        assert "FAKE-NOT-A-SECRET" not in exc.message
+
+    async def test_classic_meta_rc_error_preserves_machine_code(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+    ) -> None:
+        """Valid api.err.* machine codes remain in message and api_error_code."""
+        mock_aioresponse.get(
+            LOCAL_URL,
+            status=200,
+            payload={"meta": {"rc": "error", "msg": "api.err.NoPermission"}, "data": []},
+        )
+
+        with pytest.raises(UniFiAPIError) as exc_info:
+            await network_client.networks.get_legacy_wan_configs("default")
+
+        exc = exc_info.value
+        assert type(exc) is UniFiAPIError
+        assert exc.status_code == 200
+        assert exc.message == "api.err.NoPermission"
+        assert exc.api_error_code == "api.err.NoPermission"
+
     async def test_http_auth_and_transport_errors_propagate(
         self,
         network_client: UniFiNetworkClient,
