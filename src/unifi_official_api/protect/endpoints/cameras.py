@@ -618,7 +618,9 @@ class CamerasEndpoint:
             is_enabled: Optional status LED toggle.
             welcome_led: Optional doorbell welcome LED toggle.
             flood_led: Optional floodlight LED toggle.
-            site_id: The site ID (required for REMOTE connections, ignored for LOCAL).
+            site_id: Optional site ID accepted for compatibility with other Protect
+                endpoints; it is currently ignored (remote connections route by
+                console ID).
 
         Returns:
             The updated camera.
