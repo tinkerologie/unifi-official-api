@@ -265,6 +265,140 @@ class TestCamerasEndpoint:
             )
         assert err.value.status_code == 400
 
+    @pytest.mark.parametrize(
+        ("kwargs", "expected_led_payload"),
+        [
+            ({"welcome_led": False}, {"welcomeLed": False}),
+            ({"flood_led": True}, {"floodLed": True}),
+            ({"is_enabled": False}, {"isEnabled": False}),
+            (
+                {"is_enabled": True, "welcome_led": False, "flood_led": True},
+                {"isEnabled": True, "welcomeLed": False, "floodLed": True},
+            ),
+        ],
+    )
+    async def test_cameras_set_led_settings_partial_and_multi_key(
+        self,
+        protect_client: UniFiProtectClient,
+        mock_aioresponse: aioresponses,
+        sample_camera: dict[str, Any],
+        kwargs: dict[str, Any],
+        expected_led_payload: dict[str, bool],
+    ) -> None:
+        """set_led_settings sends only the explicitly supplied ledSettings keys."""
+        camera_id = sample_camera["id"]
+        url = f"https://192.168.1.1/proxy/protect/integration/v1/cameras/{camera_id}"
+        mock_aioresponse.patch(
+            url,
+            payload={
+                **sample_camera,
+                "ledSettings": {
+                    "isEnabled": True,
+                    "welcomeLed": False,
+                    "floodLed": True,
+                    **expected_led_payload,
+                },
+            },
+        )
+
+        camera = await protect_client.cameras.set_led_settings(camera_id, **kwargs)
+        assert camera.led_settings is not None
+        sent = mock_aioresponse.requests[("PATCH", URL(url))][0]
+        assert sent.kwargs["json"] == {"ledSettings": expected_led_payload}
+
+    async def test_cameras_set_led_settings_remote_and_data_envelope(
+        self,
+        mock_aioresponse: aioresponses,
+        sample_camera: dict[str, Any],
+    ) -> None:
+        """set_led_settings routes remote requests and unwraps data/fallback responses."""
+        camera_id = sample_camera["id"]
+        url = (
+            "https://api.ui.com/v1/connector/consoles/console-1"
+            f"/protect/integration/v1/cameras/{camera_id}"
+        )
+        mock_aioresponse.patch(url, payload={})
+        mock_aioresponse.get(
+            url,
+            payload={
+                "data": {
+                    **sample_camera,
+                    "ledSettings": {"isEnabled": True, "welcomeLed": False},
+                }
+            },
+        )
+
+        async with UniFiProtectClient(
+            auth=ApiKeyAuth(api_key="cloud-key"),
+            connection_type=ConnectionType.REMOTE,
+            console_id="console-1",
+        ) as remote_client:
+            camera = await remote_client.cameras.set_led_settings(
+                camera_id,
+                welcome_led=False,
+                site_id="ignored-site",
+            )
+
+        assert camera.led_settings is not None
+        assert camera.led_settings.is_enabled is True
+        assert camera.led_settings.welcome_led is False
+        assert camera.led_settings.flood_led is None
+        sent = mock_aioresponse.requests[("PATCH", URL(url))][0]
+        assert sent.kwargs["json"] == {"ledSettings": {"welcomeLed": False}}
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {},
+            {"is_enabled": None, "welcome_led": None, "flood_led": None},
+            {"is_enabled": 1},
+            {"is_enabled": 0},
+            {"welcome_led": "false"},
+            {"flood_led": "true"},
+            {"is_enabled": True, "flood_led": 0},
+        ],
+    )
+    async def test_cameras_set_led_settings_validation_errors(
+        self,
+        protect_client: UniFiProtectClient,
+        mock_aioresponse: aioresponses,
+        kwargs: dict[str, Any],
+    ) -> None:
+        """Empty or non-boolean LED inputs raise ValueError before sending any HTTP call."""
+        with pytest.raises(ValueError):
+            await protect_client.cameras.set_led_settings("cam-1", **kwargs)
+        assert mock_aioresponse.requests == {}
+
+    async def test_cameras_set_led_settings_http_error_and_legacy_update_compat(
+        self,
+        protect_client: UniFiProtectClient,
+        mock_aioresponse: aioresponses,
+        sample_camera: dict[str, Any],
+    ) -> None:
+        """set_led_settings propagates HTTP errors; update(ledSettings=...) stays compatible."""
+        camera_id = sample_camera["id"]
+        url = f"https://192.168.1.1/proxy/protect/integration/v1/cameras/{camera_id}"
+        mock_aioresponse.patch(url, status=400, payload={"error": "bad request"})
+
+        with pytest.raises(UniFiResponseError) as err:
+            await protect_client.cameras.set_led_settings(camera_id, is_enabled=False)
+        assert err.value.status_code == 400
+
+        mock_aioresponse.patch(
+            url,
+            payload={
+                "data": {
+                    **sample_camera,
+                    "ledSettings": {"isEnabled": False},
+                }
+            },
+        )
+        camera = await protect_client.cameras.update(camera_id, ledSettings={"isEnabled": False})
+        assert camera.led_settings is not None
+        assert camera.led_settings.is_enabled is False
+        sent = mock_aioresponse.requests[("PATCH", URL(url))][1]
+        assert sent.kwargs["json"] == {"ledSettings": {"isEnabled": False}}
+
 
 class TestSensorsEndpoint:
     """Tests for sensors endpoint methods."""

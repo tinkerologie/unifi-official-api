@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `NetworksEndpoint.get_legacy_wan_configs(site_name)`, `LegacyWanConfig`, and `WanLoadBalanceType` (exported from `unifi_official_api.network` and `unifi_official_api.network.models`) to read allowlisted non-secret WAN identity and load-balancing configuration from Classic `rest/networkconf` across local and remote connections while stripping sensitive credential fields (#133, tinkerologie/ha-unifi-insights#607).
+- Add typed Protect NVR doorbell settings (`DoorbellCustomImage`, `NvrDoorbellSettings`, `NVR.doorbell_settings` aliased to `doorbellSettings`) preserving ordered `customMessages` / `customImages`, empty lists (`[]`), and omitted `None` values (#134, tinkerologie/ha-unifi-insights#609).
+- Add strict `CameraLedSettings` (`Camera.led_settings` aliased to `ledSettings`) without injecting unset keys into `model_dump()`, and `CamerasEndpoint.set_led_settings()` for partial single- or multi-key `ledSettings` `PATCH` updates across local and remote connections (#134, tinkerologie/ha-unifi-insights#609).
+
+### Changed
+
+- The previously untyped extras `Camera.ledSettings` and `NVR.doorbellSettings` are now the typed fields `Camera.led_settings` and `NVR.doorbell_settings` (aliases `ledSettings` / `doorbellSettings`), following the same pattern as `Camera.lcd_message` in 3.8.0; attribute or subscript access to the old extras must move to the typed fields, while `model_dump(by_alias=True)` output keeps the same keys and original field presence. `include` / `exclude` filters for these fields must now use the field names (`led_settings`, `doorbell_settings`) even with `by_alias=True`; the camelCase key is no longer matched (#134, tinkerologie/ha-unifi-insights#609).
 
 ## [3.8.0] - 2026-12-15
 
