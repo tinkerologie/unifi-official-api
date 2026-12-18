@@ -703,6 +703,22 @@ class TestNetworksGetLegacyWanConfigs:
                 },
                 True,
             ),
+            (
+                {
+                    "_id": "corp-wan-group",
+                    "purpose": "corporate",
+                    "wan_networkgroup": "WAN",
+                },
+                False,
+            ),
+            (
+                {
+                    "_id": "wan2-purpose-lan-group",
+                    "purpose": "wan2",
+                    "wan_networkgroup": "LAN",
+                },
+                True,
+            ),
         ],
         ids=[
             "vpn-client-plus-wan-excluded",
@@ -716,6 +732,8 @@ class TestNetworksGetLegacyWanConfigs:
             "unknown-purpose-plus-lan-excluded",
             "no-purpose-plus-lan-excluded",
             "empty-purpose-plus-lowercase-wan-included",
+            "corporate-plus-wan-excluded",
+            "wan2-purpose-plus-lan-group-included",
         ],
     )
     async def test_wan_filter_contradictory_and_edge_records(
