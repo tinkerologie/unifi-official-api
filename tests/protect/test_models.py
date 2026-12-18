@@ -459,6 +459,9 @@ class TestNVRModel:
         assert nvr_partial.doorbell_settings.default_message_reset_timeout_ms == 45000.5
         assert nvr_partial.doorbell_settings.custom_messages is None
         assert nvr_partial.doorbell_settings.custom_images is None
+        assert nvr_partial.model_dump(by_alias=True)["doorbellSettings"] == {
+            "defaultMessageResetTimeoutMs": 45000.5
+        }
 
         nvr_empty_lists = NVR.model_validate(
             {
