@@ -63,6 +63,7 @@ ARGUMENTS: dict[str, Any] = {
 OVERRIDES: dict[str, dict[str, Any]] = {
     "application.upload_file": {"file_data": b"GIF89a", "filename": "a.gif"},
     "cameras.set_lcd_message": {"message_type": LcdMessageType.DO_NOT_DISTURB},
+    "cameras.set_led_settings": {"welcome_led": True},
     "cameras.set_recording_mode": {"mode": RecordingMode.ALWAYS},
     "cameras.set_video_mode": {"mode": "default"},
     "external_arm_profiles.update": {"title": "Updated"},

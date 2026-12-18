@@ -90,6 +90,29 @@ def _build_lcd_message_payload(
     return payload
 
 
+def _build_led_settings_payload(
+    *,
+    is_enabled: bool | None = None,
+    welcome_led: bool | None = None,
+    flood_led: bool | None = None,
+) -> dict[str, bool]:
+    """Validate and serialize a Protect ``ledSettings`` PATCH payload."""
+    payload: dict[str, bool] = {}
+    for key, value in (
+        ("isEnabled", is_enabled),
+        ("welcomeLed", welcome_led),
+        ("floodLed", flood_led),
+    ):
+        if value is None:
+            continue
+        if not isinstance(value, bool):
+            raise ValueError(f"{key} must be a boolean")
+        payload[key] = value
+    if not payload:
+        raise ValueError("At least one of is_enabled, welcome_led, or flood_led must be provided")
+    return payload
+
+
 class CamerasEndpoint:
     """Endpoint for managing UniFi Protect cameras."""
 
@@ -577,3 +600,36 @@ class CamerasEndpoint:
         """
         payload = _build_lcd_message_payload(message_type, text=text, reset_at=reset_at)
         return await self.update(camera_id, site_id, lcdMessage=payload)
+
+    async def set_led_settings(
+        self,
+        camera_id: str,
+        *,
+        is_enabled: bool | None = None,
+        welcome_led: bool | None = None,
+        flood_led: bool | None = None,
+        site_id: str | None = None,
+    ) -> Camera:
+        """
+        Update camera LED settings without overwriting omitted sibling flags.
+
+        Args:
+            camera_id: The camera ID.
+            is_enabled: Optional status LED toggle.
+            welcome_led: Optional doorbell welcome LED toggle.
+            flood_led: Optional floodlight LED toggle.
+            site_id: The site ID (required for REMOTE connections, ignored for LOCAL).
+
+        Returns:
+            The updated camera.
+
+        Raises:
+            ValueError: If all LED arguments are ``None`` or any value is not a ``bool``.
+
+        """
+        payload = _build_led_settings_payload(
+            is_enabled=is_enabled,
+            welcome_led=welcome_led,
+            flood_led=flood_led,
+        )
+        return await self.update(camera_id, site_id, ledSettings=payload)
