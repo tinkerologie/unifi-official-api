@@ -7,6 +7,7 @@ from .clients import ClientsEndpoint
 from .devices import DevicesEndpoint
 from .dns import DNSEndpoint
 from .firewall import FirewallEndpoint
+from .hotspot_guests import HotspotGuestsEndpoint
 from .lags import LagsEndpoint
 from .nat_rules import NatRulesEndpoint
 from .networks import NetworksEndpoint
@@ -32,6 +33,7 @@ __all__ = [
     "DNSEndpoint",
     "DevicesEndpoint",
     "FirewallEndpoint",
+    "HotspotGuestsEndpoint",
     "LagsEndpoint",
     "NatRulesEndpoint",
     "NetworksEndpoint",

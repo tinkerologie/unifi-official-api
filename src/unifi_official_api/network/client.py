@@ -25,6 +25,7 @@ from .endpoints import (
     DevicesEndpoint,
     DNSEndpoint,
     FirewallEndpoint,
+    HotspotGuestsEndpoint,
     LagsEndpoint,
     NatRulesEndpoint,
     NetworksEndpoint,
@@ -148,6 +149,7 @@ class UniFiNetworkClient(BaseUniFiClient):
         self._sites = SitesEndpoint(self)
         self._firewall = FirewallEndpoint(self)
         self._vouchers = VouchersEndpoint(self)
+        self._hotspot_guests = HotspotGuestsEndpoint(self)
         self._acl = ACLEndpoint(self)
         self._traffic = TrafficEndpoint(self)
         self._resources = ResourcesEndpoint(self)
@@ -345,6 +347,11 @@ class UniFiNetworkClient(BaseUniFiClient):
     def vouchers(self) -> VouchersEndpoint:
         """Access hotspot voucher management endpoints."""
         return self._vouchers
+
+    @property
+    def hotspot_guests(self) -> HotspotGuestsEndpoint:
+        """Access hotspot guest endpoints (Network 11.1.61 and later)."""
+        return self._hotspot_guests
 
     @property
     def acl(self) -> ACLEndpoint:

@@ -29,7 +29,7 @@ def test_api_version_drives_user_agent() -> None:
 
 def test_pinned_spec_versions() -> None:
     """Test pinned specification version constants match the verified upstream specs."""
-    assert NETWORK_SPEC_VERSION == "11.0.97"
+    assert NETWORK_SPEC_VERSION == "11.1.61"
     assert PROTECT_SPEC_VERSION == "7.4.114"
     assert INNERSPACE_SPEC_VERSION == "1.3.23"
     assert MOBILITY_SPEC_VERSION == "1.0.0"
