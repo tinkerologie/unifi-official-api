@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-19
+
 ### Added
 
 - Add `NetworksEndpoint.get_legacy_wan_configs(site_name)`, `LegacyWanConfig`, and `WanLoadBalanceType` (exported from `unifi_official_api.network` and `unifi_official_api.network.models`) to read allowlisted non-secret WAN identity and load-balancing configuration from Classic `rest/networkconf` across local and remote connections while stripping sensitive credential fields (#133, tinkerologie/ha-unifi-insights#607).
