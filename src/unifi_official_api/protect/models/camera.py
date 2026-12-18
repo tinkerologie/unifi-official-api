@@ -218,6 +218,17 @@ class Camera(BaseModel):
 
     model_config = {"populate_by_name": True, "extra": "allow"}
 
+    @model_serializer(mode="wrap")
+    def _serialize_led_settings(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        """Keep omitted ``ledSettings`` out of serialized payloads."""
+        result: dict[str, Any] = handler(self)
+        if "led_settings" not in self.model_fields_set:
+            key = "ledSettings" if info.by_alias else "led_settings"
+            result.pop(key, None)
+        return result
+
     @field_validator("lcd_message", mode="before")
     @classmethod
     def _normalize_empty_lcd_message(cls, value: Any) -> Any:

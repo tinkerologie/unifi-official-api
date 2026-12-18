@@ -168,7 +168,7 @@ class TestCameraModel:
         """Partial ledSettings preserves explicit False and never injects unset keys."""
         omitted = Camera.model_validate({"id": "cam-1", "mac": "11:22:33:44:55:66"})
         assert omitted.led_settings is None
-        assert omitted.model_dump(by_alias=True)["ledSettings"] is None
+        assert "ledSettings" not in omitted.model_dump(by_alias=True)
 
         partial = Camera.model_validate(
             {
@@ -200,6 +200,52 @@ class TestCameraModel:
         explicit_null = CameraLedSettings.model_validate({"floodLed": None})
         assert explicit_null.model_dump(by_alias=True) == {"floodLed": None}
         assert explicit_null.model_dump(by_alias=True, exclude_none=True) == {}
+
+    def test_camera_led_settings_dump_preserves_presence_and_downstream_access(self) -> None:
+        """Omitted ledSettings is not emitted; explicit null and partial objects round-trip."""
+        omitted = Camera.model_validate({"id": "cam-1", "mac": "11:22:33:44:55:66"})
+        assert "led_settings" not in omitted.model_dump()
+        omitted_alias = omitted.model_dump(by_alias=True)
+        assert "ledSettings" not in omitted_alias
+        assert "led_settings" not in json.loads(omitted.model_dump_json())
+        assert "ledSettings" not in json.loads(omitted.model_dump_json(by_alias=True))
+        # Regression: ha-unifi-insights switch.py reads ledSettings with {} fallback.
+        assert omitted_alias.get("ledSettings", {}).get("isEnabled", True) is True
+
+        partial = Camera.model_validate(
+            {
+                "id": "cam-2",
+                "mac": "11:22:33:44:55:66",
+                "ledSettings": {"welcomeLed": False},
+            }
+        )
+        partial_alias = partial.model_dump(by_alias=True)
+        assert partial_alias["ledSettings"] == {"welcomeLed": False}
+        assert partial_alias.get("ledSettings", {}).get("isEnabled", True) is True
+        assert partial_alias.get("ledSettings", {}).get("welcomeLed", True) is False
+
+        explicit_null_cam = Camera.model_validate(
+            {
+                "id": "cam-null",
+                "mac": "11:22:33:44:55:66",
+                "ledSettings": None,
+            }
+        )
+        assert explicit_null_cam.led_settings is None
+        assert explicit_null_cam.model_dump()["led_settings"] is None
+        assert explicit_null_cam.model_dump(by_alias=True)["ledSettings"] is None
+        assert json.loads(explicit_null_cam.model_dump_json(by_alias=True))["ledSettings"] is None
+        assert "ledSettings" not in explicit_null_cam.model_dump(by_alias=True, exclude_none=True)
+
+        nested_null_cam = Camera.model_validate(
+            {
+                "id": "cam-nested-null",
+                "mac": "11:22:33:44:55:66",
+                "ledSettings": {"floodLed": None},
+            }
+        )
+        assert nested_null_cam.model_dump(by_alias=True)["ledSettings"] == {"floodLed": None}
+        assert nested_null_cam.model_dump(by_alias=True, exclude_none=True)["ledSettings"] == {}
 
     @pytest.mark.parametrize(
         ("field_name", "bad_value"),
@@ -426,6 +472,69 @@ class TestNVRModel:
         assert nvr_empty_lists.doorbell_settings is not None
         assert nvr_empty_lists.doorbell_settings.custom_messages == []
         assert nvr_empty_lists.doorbell_settings.custom_images == []
+
+    def test_nvr_doorbell_settings_dump_preserves_presence(self) -> None:
+        """NVR and NvrDoorbellSettings dumps keep exact field presence and explicit nulls."""
+        nvr_omitted = NVR.model_validate({"id": "nvr-old"})
+        assert "doorbell_settings" not in nvr_omitted.model_dump()
+        assert "doorbellSettings" not in nvr_omitted.model_dump(by_alias=True)
+        assert "doorbell_settings" not in json.loads(nvr_omitted.model_dump_json())
+        assert "doorbellSettings" not in json.loads(nvr_omitted.model_dump_json(by_alias=True))
+
+        nvr_partial = NVR.model_validate(
+            {
+                "id": "nvr-partial",
+                "doorbellSettings": {"customMessages": []},
+            }
+        )
+        assert nvr_partial.model_dump(by_alias=True)["doorbellSettings"] == {"customMessages": []}
+        assert nvr_partial.model_dump()["doorbell_settings"] == {"custom_messages": []}
+        assert json.loads(nvr_partial.model_dump_json(by_alias=True))["doorbellSettings"] == {
+            "customMessages": []
+        }
+
+        direct_partial = NvrDoorbellSettings.model_validate({"customMessages": []})
+        assert direct_partial.model_dump(by_alias=True) == {"customMessages": []}
+        assert direct_partial.model_dump() == {"custom_messages": []}
+
+        nvr_images = NVR.model_validate(
+            {
+                "id": "nvr-img",
+                "doorbellSettings": {
+                    "customImages": [
+                        {"preview": "img-a.gif", "sprite": "img-a.png", "extraTag": 1},
+                    ],
+                    "futureProp": "kept",
+                },
+            }
+        )
+        assert nvr_images.model_dump(by_alias=True)["doorbellSettings"] == {
+            "customImages": [{"preview": "img-a.gif", "sprite": "img-a.png", "extraTag": 1}],
+            "futureProp": "kept",
+        }
+        assert DoorbellCustomImage.model_validate(
+            {"preview": "p.gif", "sprite": "s.png"}
+        ).model_dump(by_alias=True) == {"preview": "p.gif", "sprite": "s.png"}
+
+        nvr_null = NVR.model_validate({"id": "nvr-null", "doorbellSettings": None})
+        assert nvr_null.doorbell_settings is None
+        assert nvr_null.model_dump()["doorbell_settings"] is None
+        assert nvr_null.model_dump(by_alias=True)["doorbellSettings"] is None
+        assert json.loads(nvr_null.model_dump_json(by_alias=True))["doorbellSettings"] is None
+        assert "doorbellSettings" not in nvr_null.model_dump(by_alias=True, exclude_none=True)
+
+        nvr_nested_null = NVR.model_validate(
+            {
+                "id": "nvr-nested-null",
+                "doorbellSettings": {"defaultMessageText": None},
+            }
+        )
+        assert nvr_nested_null.model_dump(by_alias=True)["doorbellSettings"] == {
+            "defaultMessageText": None
+        }
+        assert (
+            nvr_nested_null.model_dump(by_alias=True, exclude_none=True)["doorbellSettings"] == {}
+        )
 
 
 class TestLiveViewModel:

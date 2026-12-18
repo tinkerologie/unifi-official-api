@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 
 from pydantic import (
     BaseModel,
@@ -54,6 +54,25 @@ class NvrDoorbellSettings(BaseModel):
 
     model_config = {"populate_by_name": True, "extra": "allow"}
 
+    @model_serializer(mode="wrap")
+    def _serialize_unset(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        """Keep omitted doorbell settings out of serialized payloads."""
+        result: dict[str, Any] = handler(self)
+        allowed = set(self.model_fields_set)
+        if info.by_alias:
+            allowed = {_DOORBELL_SETTINGS_ALIASES.get(name, name) for name in allowed}
+        return {field: value for field, value in result.items() if field in allowed}
+
+
+_DOORBELL_SETTINGS_ALIASES: Final[dict[str, str]] = {
+    "default_message_text": "defaultMessageText",
+    "default_message_reset_timeout_ms": "defaultMessageResetTimeoutMs",
+    "custom_messages": "customMessages",
+    "custom_images": "customImages",
+}
+
 
 class NVR(BaseModel):
     """Model representing a UniFi Protect NVR."""
@@ -93,7 +112,7 @@ class NVR(BaseModel):
     def _serialize_storage(
         self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
     ) -> dict[str, Any]:
-        """Keep omitted StorageInfo defaults out of coordinator telemetry."""
+        """Keep omitted StorageInfo defaults and unset doorbellSettings out of dumps."""
         result: dict[str, Any] = handler(self)
         if isinstance(self.storage_info, StorageInfo):
             key = "storageInfo" if info.by_alias else "storage_info"
@@ -104,6 +123,9 @@ class NVR(BaseModel):
                 result[key] = {
                     field: value for field, value in result[key].items() if field in supplied
                 }
+        if "doorbell_settings" not in self.model_fields_set:
+            doorbell_key = "doorbellSettings" if info.by_alias else "doorbell_settings"
+            result.pop(doorbell_key, None)
         return result
 
     @property
