@@ -33,6 +33,28 @@ class StorageInfo(BaseModel):
         return (self.used_size / self.total_size) * 100
 
 
+class DoorbellCustomImage(BaseModel):
+    """Custom doorbell LCD image entry returned on a Protect NVR."""
+
+    preview: str
+    sprite: str
+
+    model_config = {"populate_by_name": True, "extra": "allow"}
+
+
+class NvrDoorbellSettings(BaseModel):
+    """Doorbell LCD defaults and custom assets configured on a Protect NVR."""
+
+    default_message_text: str | None = Field(default=None, alias="defaultMessageText")
+    default_message_reset_timeout_ms: int | float | None = Field(
+        default=None, alias="defaultMessageResetTimeoutMs"
+    )
+    custom_messages: list[str] | None = Field(default=None, alias="customMessages")
+    custom_images: list[DoorbellCustomImage] | None = Field(default=None, alias="customImages")
+
+    model_config = {"populate_by_name": True, "extra": "allow"}
+
+
 class NVR(BaseModel):
     """Model representing a UniFi Protect NVR."""
 
@@ -63,6 +85,7 @@ class NVR(BaseModel):
     # Alarm Manager state (status, armProfileId, ...). Absent on firmware that
     # predates the Alarm Manager API, which reads as None.
     arm_mode: dict[str, Any] | None = Field(default=None, alias="armMode")
+    doorbell_settings: NvrDoorbellSettings | None = Field(default=None, alias="doorbellSettings")
 
     model_config = {"populate_by_name": True, "extra": "allow"}
 

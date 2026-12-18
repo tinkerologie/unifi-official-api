@@ -13,8 +13,10 @@ from pydantic import ValidationError
 from unifi_official_api.protect import (
     NVR,
     Camera,
+    CameraLedSettings,
     CameraState,
     Chime,
+    DoorbellCustomImage,
     Event,
     EventType,
     ExternalArmProfile,
@@ -24,6 +26,7 @@ from unifi_official_api.protect import (
     Light,
     LightMode,
     LiveView,
+    NvrDoorbellSettings,
     RecordingMode,
     Sensor,
 )
@@ -127,6 +130,95 @@ class TestCameraModel:
             }
         )
         assert camera.lcd_message is None
+
+    def test_camera_led_settings_all_keys_and_serialization(self) -> None:
+        """Camera parses all ledSettings flags and preserves them cleanly in model_dump."""
+        camera = Camera.model_validate(
+            {
+                "id": "doorbell-1",
+                "mac": "11:22:33:44:55:66",
+                "ledSettings": {
+                    "isEnabled": True,
+                    "welcomeLed": False,
+                    "floodLed": True,
+                    "futureLed": False,
+                },
+            }
+        )
+        assert isinstance(camera.led_settings, CameraLedSettings)
+        assert camera.led_settings.is_enabled is True
+        assert camera.led_settings.welcome_led is False
+        assert camera.led_settings.flood_led is True
+        assert camera.led_settings.model_extra == {"futureLed": False}
+
+        assert camera.model_dump(by_alias=True)["ledSettings"] == {
+            "isEnabled": True,
+            "welcomeLed": False,
+            "floodLed": True,
+            "futureLed": False,
+        }
+        assert camera.model_dump()["led_settings"] == {
+            "is_enabled": True,
+            "welcome_led": False,
+            "flood_led": True,
+            "futureLed": False,
+        }
+
+    def test_camera_led_settings_partial_explicit_false_and_omitted(self) -> None:
+        """Partial ledSettings preserves explicit False and never injects unset keys."""
+        omitted = Camera.model_validate({"id": "cam-1", "mac": "11:22:33:44:55:66"})
+        assert omitted.led_settings is None
+        assert omitted.model_dump(by_alias=True)["ledSettings"] is None
+
+        partial = Camera.model_validate(
+            {
+                "id": "cam-2",
+                "mac": "11:22:33:44:55:66",
+                "ledSettings": {"welcomeLed": False},
+            }
+        )
+        assert partial.led_settings is not None
+        assert partial.led_settings.is_enabled is None
+        assert partial.led_settings.welcome_led is False
+        assert partial.led_settings.flood_led is None
+        assert partial.model_dump(by_alias=True)["ledSettings"] == {"welcomeLed": False}
+        assert partial.model_dump()["led_settings"] == {"welcome_led": False}
+        assert partial.led_settings.model_dump(by_alias=True) == {"welcomeLed": False}
+        assert partial.led_settings.model_dump() == {"welcome_led": False}
+
+        empty_obj = Camera.model_validate(
+            {
+                "id": "cam-3",
+                "mac": "11:22:33:44:55:66",
+                "ledSettings": {},
+            }
+        )
+        assert empty_obj.led_settings is not None
+        assert empty_obj.led_settings.is_enabled is None
+        assert empty_obj.model_dump(by_alias=True)["ledSettings"] == {}
+
+        explicit_null = CameraLedSettings.model_validate({"floodLed": None})
+        assert explicit_null.model_dump(by_alias=True) == {"floodLed": None}
+        assert explicit_null.model_dump(by_alias=True, exclude_none=True) == {}
+
+    @pytest.mark.parametrize(
+        ("field_name", "bad_value"),
+        [
+            ("isEnabled", 1),
+            ("isEnabled", 0),
+            ("isEnabled", "true"),
+            ("welcomeLed", "false"),
+            ("welcomeLed", 1),
+            ("floodLed", 0),
+            ("floodLed", "yes"),
+        ],
+    )
+    def test_camera_led_settings_strict_rejects_non_booleans(
+        self, field_name: str, bad_value: Any
+    ) -> None:
+        """CameraLedSettings rejects truthy/falsy ints and strings without coercion."""
+        with pytest.raises(ValidationError):
+            CameraLedSettings.model_validate({field_name: bad_value})
 
 
 class TestSensorModel:
@@ -264,6 +356,76 @@ class TestNVRModel:
         assert nvr.feature_flags["useExternalAlarmManager"] is True
         assert nvr.feature_flags["futureFlag"] == 7
         assert nvr.model_dump(by_alias=True)["featureFlags"] == flags
+
+    def test_nvr_doorbell_settings_populated_and_ordered(self) -> None:
+        """NVR parses doorbellSettings while preserving message/image order and extras."""
+        nvr = NVR.model_validate(
+            {
+                "id": "nvr-123",
+                "doorbellSettings": {
+                    "defaultMessageText": "WELCOME",
+                    "defaultMessageResetTimeoutMs": 60000,
+                    "customMessages": ["Second", "First", "Third"],
+                    "customImages": [
+                        {
+                            "preview": "img-b.gif",
+                            "sprite": "img-b.png",
+                            "futureImgProp": 1,
+                        },
+                        {
+                            "preview": "img-a.gif",
+                            "sprite": "img-a.png",
+                        },
+                    ],
+                    "futureDoorbellProp": "kept",
+                },
+            }
+        )
+        assert isinstance(nvr.doorbell_settings, NvrDoorbellSettings)
+        assert nvr.doorbell_settings.default_message_text == "WELCOME"
+        assert nvr.doorbell_settings.default_message_reset_timeout_ms == 60000
+        assert nvr.doorbell_settings.custom_messages == ["Second", "First", "Third"]
+        assert nvr.doorbell_settings.custom_images is not None
+        assert len(nvr.doorbell_settings.custom_images) == 2
+        assert isinstance(nvr.doorbell_settings.custom_images[0], DoorbellCustomImage)
+        assert nvr.doorbell_settings.custom_images[0].preview == "img-b.gif"
+        assert nvr.doorbell_settings.custom_images[0].sprite == "img-b.png"
+        assert nvr.doorbell_settings.custom_images[0].model_extra == {"futureImgProp": 1}
+        assert nvr.doorbell_settings.custom_images[1].preview == "img-a.gif"
+        assert nvr.doorbell_settings.custom_images[1].sprite == "img-a.png"
+        assert nvr.doorbell_settings.model_extra == {"futureDoorbellProp": "kept"}
+
+    def test_nvr_doorbell_settings_empty_lists_vs_omitted(self) -> None:
+        """Explicit empty lists stay [] while omitted fields and older NVRs stay None."""
+        nvr_omitted = NVR.model_validate({"id": "nvr-old"})
+        assert nvr_omitted.doorbell_settings is None
+
+        nvr_partial = NVR.model_validate(
+            {
+                "id": "nvr-partial",
+                "doorbellSettings": {
+                    "defaultMessageResetTimeoutMs": 45000.5,
+                },
+            }
+        )
+        assert nvr_partial.doorbell_settings is not None
+        assert nvr_partial.doorbell_settings.default_message_text is None
+        assert nvr_partial.doorbell_settings.default_message_reset_timeout_ms == 45000.5
+        assert nvr_partial.doorbell_settings.custom_messages is None
+        assert nvr_partial.doorbell_settings.custom_images is None
+
+        nvr_empty_lists = NVR.model_validate(
+            {
+                "id": "nvr-empty",
+                "doorbellSettings": {
+                    "customMessages": [],
+                    "customImages": [],
+                },
+            }
+        )
+        assert nvr_empty_lists.doorbell_settings is not None
+        assert nvr_empty_lists.doorbell_settings.custom_messages == []
+        assert nvr_empty_lists.doorbell_settings.custom_images == []
 
 
 class TestLiveViewModel:

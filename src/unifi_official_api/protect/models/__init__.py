@@ -21,6 +21,7 @@ from .camera import (
     LCD_MESSAGE_MAX_TEXT_LENGTH,
     Camera,
     CameraChannel,
+    CameraLedSettings,
     CameraState,
     CameraType,
     LcdMessage,
@@ -45,7 +46,7 @@ from .link_station import (
     LinkStationThreadState,
 )
 from .liveview import LiveView, LiveViewSlot
-from .nvr import NVR, StorageInfo
+from .nvr import NVR, DoorbellCustomImage, NvrDoorbellSettings, StorageInfo
 from .relay import Relay, RelayOutput
 from .sensor import (
     BatteryStatus,
@@ -72,11 +73,13 @@ __all__ = [
     "Bridge",
     "Camera",
     "CameraChannel",
+    "CameraLedSettings",
     "CameraState",
     "CameraType",
     "Chime",
     "ChimeRingSetting",
     "DeviceFile",
+    "DoorbellCustomImage",
     "DoorLock",
     "Doorlock",
     "Event",
@@ -100,6 +103,7 @@ __all__ = [
     "LiveView",
     "LiveViewSlot",
     "MotionSettings",
+    "NvrDoorbellSettings",
     "POSLineItem",
     "POSLocation",
     "POSTransactionRequest",

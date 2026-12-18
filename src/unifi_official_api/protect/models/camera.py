@@ -8,7 +8,14 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Final
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -121,6 +128,34 @@ class LcdMessage(BaseModel):
         return value
 
 
+_LED_SETTINGS_ALIASES: Final[dict[str, str]] = {
+    "is_enabled": "isEnabled",
+    "welcome_led": "welcomeLed",
+    "flood_led": "floodLed",
+}
+
+
+class CameraLedSettings(BaseModel):
+    """Camera LED settings returned by Protect."""
+
+    is_enabled: bool | None = Field(default=None, alias="isEnabled", strict=True)
+    welcome_led: bool | None = Field(default=None, alias="welcomeLed", strict=True)
+    flood_led: bool | None = Field(default=None, alias="floodLed", strict=True)
+
+    model_config = {"populate_by_name": True, "extra": "allow"}
+
+    @model_serializer(mode="wrap")
+    def _serialize_unset(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        """Keep omitted LED flags out of serialized payloads."""
+        result: dict[str, Any] = handler(self)
+        allowed = set(self.model_fields_set)
+        if info.by_alias:
+            allowed = {_LED_SETTINGS_ALIASES.get(name, name) for name in allowed}
+        return {field: value for field, value in result.items() if field in allowed}
+
+
 class CameraChannel(BaseModel):
     """Camera video channel configuration."""
 
@@ -178,6 +213,7 @@ class Camera(BaseModel):
     privacy_zones: list[dict[str, Any]] = Field(default_factory=list, alias="privacyZones")
     smart_detect_zones: list[dict[str, Any]] = Field(default_factory=list, alias="smartDetectZones")
     smart_detect_types: list[str] = Field(default_factory=list, alias="smartDetectTypes")
+    led_settings: CameraLedSettings | None = Field(default=None, alias="ledSettings")
     lcd_message: LcdMessage | None = Field(default=None, alias="lcdMessage")
 
     model_config = {"populate_by_name": True, "extra": "allow"}
