@@ -142,6 +142,7 @@ LEGACY = frozenset(
         "nat_rules.list_nat_rules",
         "nat_rules.update_nat_rule",
         "networks.get_legacy_all",
+        "networks.get_legacy_wan_configs",
         "port_forwards.list_port_forwards",
         "port_forwards.update_port_forward",
         "reports.get_site_report",

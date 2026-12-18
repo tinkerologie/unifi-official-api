@@ -42,6 +42,7 @@ from unifi_official_api.network.models.firewall import (
     FirewallRule,
 )
 from unifi_official_api.network.models.lag import LAG, LagType, McLagPeer, McLagRole
+from unifi_official_api.network.models.network import LegacyWanConfig, WanLoadBalanceType
 from unifi_official_api.network.models.resources import (
     VPNServer,
     VPNServerType,
@@ -110,6 +111,13 @@ CASES = sorted(
             lower_expected=FirewallAction.BLOCK,
         ),
         Case(LAG, {"id": "lag"}, "type", "LOCAL", LagType.LOCAL),
+        Case(
+            LegacyWanConfig,
+            {"id": "wan-1"},
+            "wan_load_balance_type",
+            "weighted",
+            WanLoadBalanceType.WEIGHTED,
+        ),
         Case(McLagPeer, {}, "role", "TOP", McLagRole.TOP),
         Case(VPNServer, {"id": "server"}, "type", "WIREGUARD", VPNServerType.WIREGUARD),
         Case(VPNTunnel, {"id": "tunnel"}, "status", "UP", VPNTunnelStatus.UP),
@@ -201,6 +209,7 @@ LOWERCASE_CASES = [case for case in CASES if case.lower is not None]
 NULLABLE_CASES = [
     (Camera, {"id": "camera", "mac": "00:00:00:00:00:02"}, "recording_mode"),
     (Device, {"id": "device"}, "state"),
+    (LegacyWanConfig, {"id": "wan-1"}, "wan_load_balance_type"),
     (SwitchStackUnit, {"id": 1, "macAddress": "00:00:00:00:00:01"}, "role"),
 ]
 
@@ -471,6 +480,7 @@ EXPECTED_DECLARATIONS = frozenset(
         "FirewallRule.action",
         "InnerSpaceAccessPoint.mount_type",
         "LAG.type",
+        "LegacyWanConfig.wan_load_balance_type",
         "McLagPeer.role",
         "Site.health",
         "SwitchStackUnit.role",

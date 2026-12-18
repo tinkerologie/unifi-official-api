@@ -205,10 +205,18 @@ async def test_get_hosts_remote_without_console_id() -> None:
             "reportedState": {"hostname": "Dream Router 7"},
         }
     ]
-    with patch("unifi_official_api.network.client.UniFiSiteManagerClient") as site_manager_class:
-        site_manager_class.return_value.list_hosts = AsyncMock(return_value=hosts)
-        result = await client.get_hosts()
-        site_manager_class.return_value.list_hosts.assert_awaited_once()
+    try:
+        with patch(
+            "unifi_official_api.network.client.UniFiSiteManagerClient"
+        ) as site_manager_class:
+            site_manager_class.return_value.list_hosts = AsyncMock(return_value=hosts)
+            result = await client.get_hosts()
+            site_manager_class.return_value.list_hosts.assert_awaited_once()
+    finally:
+        # get_hosts() opens a real aiohttp session (a MagicMock session reads as
+        # closed); close it so GC cannot log "Unclosed client session" in a later
+        # caplog-sensitive test.
+        await client.close()
 
     assert result == [
         {

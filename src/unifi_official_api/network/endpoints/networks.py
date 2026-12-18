@@ -2,14 +2,43 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 from ...const import ENDPOINT_NETWORKCONF
+from ...exceptions import UniFiAPIError, UniFiResponseError
 from ...validation import created_record, parse_records, require_record, written_record
-from ..models import Network
+from ..models import LegacyWanConfig, Network
+from ..models.network import project_legacy_wan_fields
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
+
+
+_NON_WAN_PURPOSES: frozenset[str] = frozenset(
+    {
+        "corporate",
+        "guest",
+        "vlan-only",
+        "remote-user-vpn",
+        "site-vpn",
+        "vpn-client",
+    }
+)
+_API_ERROR_CODE_RE = re.compile(r"api\.err\.[A-Za-z0-9_.]+")
+
+
+def _is_legacy_wan_record(item: dict[str, Any]) -> bool:
+    """Return True when a classic networkconf record represents a WAN network."""
+    purpose = item.get("purpose")
+    if isinstance(purpose, str):
+        purpose_norm = purpose.strip().lower()
+        if purpose_norm.startswith("wan"):
+            return True
+        if purpose_norm in _NON_WAN_PURPOSES:
+            return False
+    wan_group = item.get("wan_networkgroup")
+    return isinstance(wan_group, str) and wan_group.strip().lower().startswith("wan")
 
 
 class NetworksEndpoint:
@@ -242,3 +271,78 @@ class NetworksEndpoint:
             for item in data
             if isinstance(item, dict)
         ]
+
+    @staticmethod
+    def _extract_legacy_wan_items(response: Any) -> list[dict[str, Any]]:
+        """Extract raw networkconf dicts or raise on malformed/error payloads."""
+        if response is None:
+            return []
+
+        raw_items: Any
+        if isinstance(response, list):
+            raw_items = response
+        elif isinstance(response, dict):
+            meta = response.get("meta")
+            if isinstance(meta, dict):
+                rc = meta.get("rc")
+                if isinstance(rc, str) and rc.lower() == "error":
+                    raw_msg = meta.get("msg")
+                    cleaned_msg = raw_msg.strip() if isinstance(raw_msg, str) else ""
+                    meta_msg = cleaned_msg if _API_ERROR_CODE_RE.fullmatch(cleaned_msg) else None
+                    message = meta_msg or "UniFi Classic API returned an error"
+                    raise UniFiAPIError(
+                        message,
+                        status_code=200,
+                        api_error_code=meta_msg,
+                    )
+            if "data" not in response:
+                return []
+            raw_items = response["data"]
+            if raw_items is None:
+                return []
+        else:
+            msg = "Legacy network configuration response payload is malformed"
+            raise UniFiResponseError(msg, status_code=200)
+
+        if not isinstance(raw_items, list) or not all(isinstance(item, dict) for item in raw_items):
+            msg = "Legacy network configuration response payload is malformed"
+            raise UniFiResponseError(msg, status_code=200)
+
+        return raw_items
+
+    async def get_legacy_wan_configs(self, site_name: str) -> list[LegacyWanConfig]:
+        """
+        List a site's WAN configurations from the classic API (``rest/networkconf``).
+
+        Queries ``GET .../api/s/{site_name}/rest/networkconf`` via
+        ``build_legacy_api_path`` (supporting both local and remote routing),
+        filters to WAN records (``purpose`` starting with ``"wan"``, or when
+        ``purpose`` is absent/empty/unknown a ``wan_networkgroup`` starting with
+        ``"WAN"``, case-insensitive; known non-WAN purposes are always excluded),
+        and projects only allowlisted non-secret fields into ``LegacyWanConfig``.
+
+        Args:
+            site_name: The classic site name (for example ``default``).
+
+        Returns:
+            List of validated ``LegacyWanConfig`` models for WAN networks only.
+
+        Raises:
+            ValueError: If ``site_name`` is empty.
+            UniFiAPIError: If the controller returns HTTP 200 with ``meta.rc == "error"``.
+            UniFiResponseError: If the controller returns a malformed, non-list,
+                or non-dict response, an invalid WAN record, or an HTTP error.
+            UniFiAuthenticationError: If authentication fails.
+            UniFiNotFoundError: If the endpoint returns HTTP 404.
+            UniFiRateLimitError: If rate limited.
+            UniFiTimeoutError: If the request times out.
+            UniFiConnectionError: If the connection fails.
+
+        """
+        path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
+        response = await self._client._get(path, log_body=False)
+        items = self._extract_legacy_wan_items(response)
+        projected = [
+            project_legacy_wan_fields(item) for item in items if _is_legacy_wan_record(item)
+        ]
+        return parse_records(LegacyWanConfig, projected, "Legacy WAN config")
