@@ -41,6 +41,10 @@ from unifi_official_api.network.models.firewall import (
     FirewallActionConfig,
     FirewallRule,
 )
+from unifi_official_api.network.models.hotspot_guest import (
+    GuestAuthorizationDetails,
+    GuestAuthorizationMethod,
+)
 from unifi_official_api.network.models.lag import LAG, LagType, McLagPeer, McLagRole
 from unifi_official_api.network.models.network import LegacyWanConfig, WanLoadBalanceType
 from unifi_official_api.network.models.resources import (
@@ -109,6 +113,15 @@ CASES = sorted(
             FirewallAction.ALLOW,
             lower="block",
             lower_expected=FirewallAction.BLOCK,
+        ),
+        Case(
+            GuestAuthorizationDetails,
+            {"authorizedAt": "2026-12-19T10:00:00Z", "expiresAt": "2026-12-20T10:00:00Z"},
+            "authorization_method",
+            "VOUCHER",
+            GuestAuthorizationMethod.VOUCHER,
+            lower="api",
+            lower_expected=GuestAuthorizationMethod.API,
         ),
         Case(LAG, {"id": "lag"}, "type", "LOCAL", LagType.LOCAL),
         Case(
@@ -478,6 +491,7 @@ EXPECTED_DECLARATIONS = frozenset(
         "ExternalArmProfile.state",
         "FirewallActionConfig.type",
         "FirewallRule.action",
+        "GuestAuthorizationDetails.authorization_method",
         "InnerSpaceAccessPoint.mount_type",
         "LAG.type",
         "LegacyWanConfig.wan_load_balance_type",

@@ -234,6 +234,12 @@ _ROUTE_TEMPLATES: Final[tuple[tuple[tuple[str | None, ...], str], ...]] = (
     (("sites", None, "dns", "policies", None), "dns/policies"),
     (("sites", None, "hotspot", "vouchers"), "hotspot/vouchers"),
     (("sites", None, "hotspot", "vouchers", None), "hotspot/vouchers"),
+    (("sites", None, "hotspot", "guests"), "hotspot/guests"),
+    (("sites", None, "hotspot", "guests", None), "hotspot/guests"),
+    (
+        ("sites", None, "hotspot", "guests", None, "personal-wifi-password"),
+        "guests/personal-wifi-password",
+    ),
     (("sites", None, "switching", "lags"), "switching/lags"),
     (("sites", None, "switching", "lags", None), "switching/lags"),
     (("sites", None, "switching", "mc-lag-domains"), "switching/mc-lag-domains"),

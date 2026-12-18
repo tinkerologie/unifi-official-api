@@ -43,6 +43,15 @@ from .firewall import (
     FirewallZone,
     OrderedFirewallPolicyIds,
 )
+from .hotspot_guest import (
+    GuestAuthorizationDetails,
+    GuestAuthorizationMethod,
+    GuestAuthorizationUsage,
+    HotspotGuest,
+    HotspotGuestDetails,
+    HotspotGuestPersonalWifiPassword,
+    HotspotGuestUnauthorizationResult,
+)
 from .lag import (
     LAG,
     LagMember,
@@ -210,6 +219,14 @@ __all__ = [
     "TrafficMatchingType",
     # Traffic Rule
     "TrafficRule",
+    # Hotspot guests
+    "GuestAuthorizationDetails",
+    "GuestAuthorizationMethod",
+    "GuestAuthorizationUsage",
+    "HotspotGuest",
+    "HotspotGuestDetails",
+    "HotspotGuestPersonalWifiPassword",
+    "HotspotGuestUnauthorizationResult",
     # Voucher
     "Voucher",
     "VoucherCreateRequest",
