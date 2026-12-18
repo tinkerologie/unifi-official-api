@@ -53,7 +53,13 @@ from .lag import (
     McLagRole,
 )
 from .nat_rule import NatRule, is_predefined_nat_rule
-from .network import Network, NetworkPurpose, NetworkType
+from .network import (
+    LegacyWanConfig,
+    Network,
+    NetworkPurpose,
+    NetworkType,
+    WanLoadBalanceType,
+)
 from .port_forward import PortForward
 from .report import (
     DEFAULT_SITE_REPORT_ATTRS,
@@ -162,9 +168,11 @@ __all__ = [
     "SwitchStackUnit",
     "SwitchStackUnitRole",
     # Network
+    "LegacyWanConfig",
     "Network",
     "NetworkPurpose",
     "NetworkType",
+    "WanLoadBalanceType",
     # Report
     "DEFAULT_SITE_REPORT_ATTRS",
     "SITE_REPORT_INTERVALS",
