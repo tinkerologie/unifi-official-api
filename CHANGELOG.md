@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add typed Protect NVR doorbell settings (`DoorbellCustomImage`, `NvrDoorbellSettings`, `NVR.doorbell_settings` aliased to `doorbellSettings`) preserving ordered `customMessages` / `customImages`, empty lists (`[]`), and omitted `None` values (#134, tinkerologie/ha-unifi-insights#609).
+- Add strict `CameraLedSettings` (`Camera.led_settings` aliased to `ledSettings`) without injecting unset keys into `model_dump()`, and `CamerasEndpoint.set_led_settings()` for partial single- or multi-key `ledSettings` `PATCH` updates across local and remote connections (#134, tinkerologie/ha-unifi-insights#609).
+
 ## [3.8.0] - 2026-12-15
 
 ### Added
