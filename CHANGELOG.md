@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-19
+
 ### Added
 
 - Add `UniFiNetworkReferencesUnavailableError` (a `UniFiResponseError`, exported from `unifi_official_api`), raised by `NetworksEndpoint.get_references` when the console answers HTTP 500. UniFi Network 11.1.61 does this for some networks with `api.unexpected-error`; the error keeps `status_code`, `response_body` and `api_error_code` and chains the original error, so existing `except UniFiResponseError` handlers are unaffected (#139).
