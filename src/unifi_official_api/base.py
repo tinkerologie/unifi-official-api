@@ -68,6 +68,9 @@ _TRANSPORT_ONLY_SENSITIVE_KEYS: Final[frozenset[str]] = frozenset(
         "pin",
         "pin_code",
         "pin_codes",
+        # Integration API error bodies echo the request path, which carries
+        # site and resource IDs that route labels keep out of logs.
+        "requestpath",
     }
 )
 
@@ -505,6 +508,35 @@ def _check_classic_meta_error(
             response_body=json.dumps(_redact_json(meta)),
             api_error_code=meta_msg,
         )
+
+
+# An Integration API error body: {"statusCode": 500, "code": "api.unexpected-error", ...}.
+# ``code`` is only read from such an envelope (it must carry ``statusCode``), and
+# only a short lowercase code that starts with a letter is kept, so a voucher code
+# or PIN in some other body never becomes an attribute.
+_API_ERROR_CODE: Final = re.compile(r"[a-z][a-z0-9]*(?:[._-][a-z0-9]+){0,15}")
+_API_ERROR_CODE_MAX_LENGTH: Final = 100
+_API_ERROR_BODY_MAX_LENGTH: Final = 65_536
+
+
+def _api_error_code(body: str | None) -> str | None:
+    """Return the validated ``code`` of an Integration API error body, else None."""
+    if not body or len(body) > _API_ERROR_BODY_MAX_LENGTH:
+        return None
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or "statusCode" not in data:
+        return None
+    code = data.get("code")
+    if (
+        isinstance(code, str)
+        and len(code) <= _API_ERROR_CODE_MAX_LENGTH
+        and _API_ERROR_CODE.fullmatch(code)
+    ):
+        return code
+    return None
 
 
 type _BudgetScope = tuple[str, str, str, str | None]
@@ -993,13 +1025,16 @@ class BaseUniFiClient(ABC):
             self._log_debug_response_body(status, response_text, log_body=log_body)
             if status == HTTPStatus.UNAUTHORIZED:
                 raise UniFiAuthenticationError(
-                    "Authentication failed. Check your API key.", status_code=status
+                    "Authentication failed. Check your API key.",
+                    status_code=status,
+                    api_error_code=_api_error_code(response_text),
                 )
 
             if status == HTTPStatus.FORBIDDEN:
                 raise UniFiAuthenticationError(
                     "Access forbidden. Check your API key permissions.",
                     status_code=status,
+                    api_error_code=_api_error_code(response_text),
                 )
 
             if status == HTTPStatus.NOT_FOUND:
@@ -1007,6 +1042,7 @@ class BaseUniFiClient(ABC):
                     "Resource not found",
                     status_code=status,
                     response_body=response_text,
+                    api_error_code=_api_error_code(response_text),
                 )
 
             if status == HTTPStatus.TOO_MANY_REQUESTS:
@@ -1015,6 +1051,7 @@ class BaseUniFiClient(ABC):
                     status_code=status,
                     response_body=response_text,
                     retry_after=parse_retry_after(response.headers),
+                    api_error_code=_api_error_code(response_text),
                 )
 
             message = f"API error (status {status})"
@@ -1027,6 +1064,7 @@ class BaseUniFiClient(ABC):
                 message,
                 status_code=status,
                 response_body=response_text,
+                api_error_code=_api_error_code(response_text),
                 retry_after=retry_after,
             )
 
@@ -1348,16 +1386,21 @@ class BaseUniFiClient(ABC):
                     text = await response.text()
                     if status == HTTPStatus.UNAUTHORIZED:
                         msg = "Authentication failed. Check your API key."
-                        raise UniFiAuthenticationError(msg, status_code=status)
+                        raise UniFiAuthenticationError(
+                            msg, status_code=status, api_error_code=_api_error_code(text)
+                        )
                     if status == HTTPStatus.FORBIDDEN:
                         msg = "Access forbidden. Check your API key permissions."
-                        raise UniFiAuthenticationError(msg, status_code=status)
+                        raise UniFiAuthenticationError(
+                            msg, status_code=status, api_error_code=_api_error_code(text)
+                        )
                     if status == HTTPStatus.NOT_FOUND:
                         msg = "Resource not found"
                         raise UniFiNotFoundError(
                             msg,
                             status_code=status,
                             response_body=text,
+                            api_error_code=_api_error_code(text),
                         )
                     if status == HTTPStatus.TOO_MANY_REQUESTS:
                         msg = "Rate limited by API"
@@ -1366,6 +1409,7 @@ class BaseUniFiClient(ABC):
                             status_code=status,
                             response_body=text,
                             retry_after=parse_retry_after(response.headers),
+                            api_error_code=_api_error_code(text),
                         )
                     msg = f"API error (status {status})"
                     retry_after = (
@@ -1377,6 +1421,7 @@ class BaseUniFiClient(ABC):
                         msg,
                         status_code=status,
                         response_body=text,
+                        api_error_code=_api_error_code(text),
                         retry_after=retry_after,
                     )
 
