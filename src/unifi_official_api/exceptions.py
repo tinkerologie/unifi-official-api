@@ -132,6 +132,18 @@ class UniFiRuleNotEditableError(UniFiError):
     """Raised when a rule is managed by the console and must not be written."""
 
 
+class UniFiNetworkReferencesUnavailableError(UniFiResponseError):
+    """
+    Raised when the console fails to list a network's references (HTTP 500).
+
+    UniFi Network 11.1.61 answers ``GET .../networks/{networkId}/references``
+    with ``500 api.unexpected-error`` for some networks; the request is not
+    retried because the failure is deterministic. ``status_code``,
+    ``response_body`` and ``api_error_code`` keep the console's answer, and the
+    original ``UniFiResponseError`` is the ``__cause__``.
+    """
+
+
 class UniFiGlobalAlarmManagerError(UniFiResponseError):
     """Raised when arming or disarming is refused (400) by the global alarm manager."""
 

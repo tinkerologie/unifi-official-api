@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `UniFiNetworkReferencesUnavailableError` (a `UniFiResponseError`, exported from `unifi_official_api`), raised by `NetworksEndpoint.get_references` when the console answers HTTP 500. UniFi Network 11.1.61 does this for some networks with `api.unexpected-error`; the error keeps `status_code`, `response_body` and `api_error_code` and chains the original error, so existing `except UniFiResponseError` handlers are unaffected (#139).
+
+### Changed
+
+- HTTP error responses now set `api_error_code` on `UniFiResponseError`, `UniFiNotFoundError`, `UniFiRateLimitError` and `UniFiAuthenticationError` from the Integration API error envelope's `code` (for example `api.unexpected-error`), for both JSON and binary requests. Only a short lowercase code from a body that also carries `statusCode` is kept; it was always `None` before (#139).
+
+### Security
+
+- Redact `requestPath` in logged response bodies: Integration API error bodies echo the request path, which carries site and resource IDs that route labels keep out of debug logs (#139).
+
 ## [3.9.0] - 2026-12-19
 
 ### Added

@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import re
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from ...const import ENDPOINT_NETWORKCONF
-from ...exceptions import UniFiAPIError, UniFiResponseError
+from ...exceptions import (
+    UniFiAPIError,
+    UniFiNetworkReferencesUnavailableError,
+    UniFiResponseError,
+)
 from ...validation import created_record, parse_records, require_record, written_record
 from ..models import LegacyWanConfig, Network
 from ..models.network import project_legacy_wan_fields
@@ -231,9 +236,29 @@ class NetworksEndpoint:
         Returns:
             Dictionary containing references to this network.
 
+        Raises:
+            UniFiNetworkReferencesUnavailableError: If the console fails to
+                build the reference list (HTTP 500). UniFi Network 11.1.61 does
+                this for some networks with ``api.unexpected-error``; it is a
+                console-side failure that repeating the request does not fix.
+                It is a ``UniFiResponseError``, so existing handlers still
+                catch it.
+
         """
         path = self._client.build_api_path(f"/sites/{site_id}/networks/{network_id}/references")
-        response = await self._client._get(path)
+        try:
+            response = await self._client._get(path)
+        except UniFiResponseError as err:
+            if err.status_code != HTTPStatus.INTERNAL_SERVER_ERROR:
+                raise
+            code = err.api_error_code or "no error code"
+            msg = f"Console could not list this network's references (status 500, {code})"
+            raise UniFiNetworkReferencesUnavailableError(
+                msg,
+                status_code=err.status_code,
+                response_body=err.response_body,
+                api_error_code=err.api_error_code,
+            ) from err
 
         if isinstance(response, dict):
             data = response.get("data", response)
