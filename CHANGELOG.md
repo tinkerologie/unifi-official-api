@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.10.1] - 2026-12-23
+
+### Fixed
+
+- Parse finite non-negative numeric strings (including `"0"`, `"0.0"`, and whitespace-padded values) for `SpeedtestResult.download_mbps`, `upload_mbps`, and `latency_ms` (and their firmware aliases), preserving `0.0` while continuing to coerce blanks, booleans, non-numeric, negative, non-finite, and overflow values to `None` (#144).
+- Include `"cmd": "speedtest"` alongside `"interface_name"` in the targeted per-WAN speedtest route 1 (`devmgr_speedtest`, `POST /cmd/devmgr/speedtest`) JSON payload in `SpeedtestEndpoint.trigger()` (keeping `mac` omitted and leaving routes 2, 3, and whole-gateway triggers unchanged) to match UniFi Network 11.1.61+ web UI requests (#144).
+
 ## [3.10.0] - 2026-12-19
 
 ### Added

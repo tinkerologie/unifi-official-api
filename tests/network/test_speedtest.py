@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -366,33 +367,158 @@ class TestSpeedtestResultModel:
         assert record.wan_networkgroup is None
         assert record.interface_name is None
 
-    def test_invalid_and_overflow_metrics_coerced_to_none(self) -> None:
-        """Coerces negative, boolean, non-finite, overflow, and wrong-type values to None."""
-        bad_record = SpeedtestResult.model_validate(
+    def test_numeric_string_metrics_parsed_for_primary_fields_and_aliases(self) -> None:
+        """Parses finite non-negative numeric strings (including zeros and whitespace)."""
+        primary = SpeedtestResult.model_validate(
             {
-                "download_mbps": -5.0,
-                "upload_mbps": True,
-                "latency_ms": float("nan"),
+                "wan_networkgroup": "WAN",
+                "download_mbps": "900.5",
+                "upload_mbps": "100",
+                "latency_ms": " 12 ",
+            }
+        )
+        assert primary.download_mbps == 900.5
+        assert primary.upload_mbps == 100.0
+        assert primary.latency_ms == 12.0
+
+        zeros = SpeedtestResult.model_validate(
+            {
+                "download_mbps": "0",
+                "upload_mbps": "0.0",
+                "latency_ms": " 0 ",
+            }
+        )
+        assert zeros.download_mbps == 0.0
+        assert zeros.upload_mbps == 0.0
+        assert zeros.latency_ms == 0.0
+
+        legacy_aliases = SpeedtestResult.model_validate(
+            {
+                "xput_download": " 512.25 ",
+                "xput_up": "0",
+                "ping": "7.5",
+            }
+        )
+        assert legacy_aliases.download_mbps == 512.25
+        assert legacy_aliases.upload_mbps == 0.0
+        assert legacy_aliases.latency_ms == 7.5
+
+        camel_aliases = SpeedtestResult.model_validate(
+            {
+                "downloadMbps": "300",
+                "uploadMbps": "45.5",
+                "latencyMs": "0.0",
+            }
+        )
+        assert camel_aliases.download_mbps == 300.0
+        assert camel_aliases.upload_mbps == 45.5
+        assert camel_aliases.latency_ms == 0.0
+
+    def test_non_string_id_and_non_dict_server_coerced_to_none(self) -> None:
+        """Coerces non-string id and non-dict server metadata to None."""
+        record = SpeedtestResult.model_validate(
+            {
+                "id": 12345,
                 "server": "not-a-dict",
             }
         )
-        assert bad_record.download_mbps is None
-        assert bad_record.upload_mbps is None
-        assert bad_record.latency_ms is None
-        assert bad_record.server is None
+        assert record.id is None
+        assert record.server is None
 
-        overflow_record = SpeedtestResult.model_validate(
+    @pytest.mark.parametrize(
+        "zero_metric",
+        [-0.0, "-0.0"],
+        ids=["neg-zero-float", "neg-zero-str"],
+    )
+    def test_negative_zero_metrics_normalized_to_positive_zero(
+        self,
+        zero_metric: float | str,
+    ) -> None:
+        """Normalizes negative zero float and string metrics to +0.0."""
+        record = SpeedtestResult.model_validate(
             {
-                "id": 12345,
-                "download_mbps": 10**400,
-                "upload_mbps": float("inf"),
-                "latency_ms": "fast",
+                "download_mbps": zero_metric,
+                "upload_mbps": zero_metric,
+                "latency_ms": zero_metric,
             }
         )
-        assert overflow_record.id is None
-        assert overflow_record.download_mbps is None
-        assert overflow_record.upload_mbps is None
-        assert overflow_record.latency_ms is None
+        for val in (record.download_mbps, record.upload_mbps, record.latency_ms):
+            assert val is not None
+            assert val == 0.0
+            assert math.copysign(1.0, val) == 1.0
+
+    @pytest.mark.parametrize(
+        "invalid_metric",
+        [
+            "",
+            "   ",
+            "fast",
+            "1_000",
+            "1_2.3",
+            "١٢٣",
+            "\uff11\uff12\uff13",
+            "-1",
+            "-0.5",
+            "-1.2",
+            "nan",
+            "NaN",
+            "inf",
+            "-inf",
+            "1e400",
+            True,
+            False,
+            -5.0,
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            10**400,
+            None,
+            ["10"],
+            {"value": 10},
+        ],
+        ids=[
+            "empty-str",
+            "whitespace-str",
+            "non-numeric-str",
+            "underscored-int-str",
+            "underscored-float-str",
+            "arabic-indic-digits",
+            "fullwidth-digits",
+            "neg-int-str",
+            "neg-float-str",
+            "neg-decimal-str",
+            "nan-str",
+            "NaN-str",
+            "inf-str",
+            "neg-inf-str",
+            "overflow-str",
+            "bool-true",
+            "bool-false",
+            "neg-float",
+            "float-nan",
+            "float-inf",
+            "float-neg-inf",
+            "int-overflow",
+            "none",
+            "list",
+            "dict",
+        ],
+    )
+    def test_invalid_string_and_non_string_metrics_coerced_to_none(
+        self,
+        invalid_metric: object,
+    ) -> None:
+        """Coerces invalid/non-finite/negative strings and non-numeric values to None."""
+        record = SpeedtestResult.model_validate(
+            {
+                "download_mbps": invalid_metric,
+                "upload_mbps": invalid_metric,
+                "latency_ms": invalid_metric,
+            }
+        )
+        assert record.download_mbps is None
+        assert record.upload_mbps is None
+        assert record.latency_ms is None
 
     def test_timestamp_edge_cases_and_timezone_normalization(self) -> None:
         """Coerces invalid timestamps to None and normalizes naive/offset timestamps to UTC."""
@@ -522,6 +648,42 @@ class TestSpeedtestGetHistory:
         assert len(results) == 1
         assert results[0].wan_networkgroup == "WAN"
         assert results[0].download_mbps == 500.0
+
+    async def test_get_history_parses_numeric_string_metrics(
+        self,
+        network_client: UniFiNetworkClient,
+        mock_aioresponse: aioresponses,
+    ) -> None:
+        """Parses firmware payloads that serialize throughput and latency metrics as strings."""
+        mock_aioresponse.get(
+            "https://192.168.1.1/proxy/network/v2/api/site/default/speedtest",
+            payload=[
+                {
+                    "wan_networkgroup": "WAN",
+                    "download_mbps": "900.5",
+                    "upload_mbps": "100",
+                    "latency_ms": " 12 ",
+                    "time": 1734139200000,
+                },
+                {
+                    "wan_networkgroup": "WAN2",
+                    "xput_download": "0",
+                    "xput_up": "0.0",
+                    "ping": "fast",
+                    "time": 1734139260000,
+                },
+            ],
+        )
+
+        results = await network_client.speedtest.get_history("default")
+
+        assert len(results) == 2
+        assert results[0].download_mbps == 900.5
+        assert results[0].upload_mbps == 100.0
+        assert results[0].latency_ms == 12.0
+        assert results[1].download_mbps == 0.0
+        assert results[1].upload_mbps == 0.0
+        assert results[1].latency_ms is None
 
     async def test_get_history_remote_connector_path(
         self,
@@ -757,29 +919,45 @@ class TestSpeedtestTrigger:
         assert exc_info.value.message == "api.err.SpeedtestAlreadyRunning"
         assert exc_info.value.api_error_code == "api.err.SpeedtestAlreadyRunning"
 
+    @pytest.mark.parametrize("connection_type", [ConnectionType.LOCAL, ConnectionType.REMOTE])
     async def test_trigger_targeted_route1_succeeds_without_fallback(
         self,
         network_client: UniFiNetworkClient,
         mock_aioresponse: aioresponses,
+        connection_type: ConnectionType,
     ) -> None:
-        """Targeted trigger uses cmd/devmgr/speedtest first and stops on success."""
+        """Targeted trigger POSTs cmd=speedtest and interface_name to route 1 on local & remote."""
         recorded: list[tuple[str, Any]] = []
 
         def record_ok(url: Any, **kwargs: Any) -> CallbackResult:
             recorded.append((str(url), kwargs.get("json")))
             return CallbackResult(status=200, payload={"meta": {"rc": "ok"}, "data": []})
 
-        route1 = "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr/speedtest"
-        mock_aioresponse.post(route1, callback=record_ok)
-
-        result = await network_client.speedtest.trigger(
-            "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
-        )
+        if connection_type == ConnectionType.LOCAL:
+            route1 = "https://192.168.1.1/proxy/network/api/s/default/cmd/devmgr/speedtest"
+            mock_aioresponse.post(route1, callback=record_ok)
+            result = await network_client.speedtest.trigger(
+                "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
+            )
+        else:
+            route1 = (
+                "https://api.ui.com/v1/connector/consoles/cid-123"
+                "/network/api/s/default/cmd/devmgr/speedtest"
+            )
+            mock_aioresponse.post(route1, callback=record_ok)
+            async with UniFiNetworkClient(
+                auth=ApiKeyAuth(api_key="cloud-key"),
+                connection_type=ConnectionType.REMOTE,
+                console_id="cid-123",
+            ) as remote_client:
+                result = await remote_client.speedtest.trigger(
+                    "default", "aa:bb:cc:dd:ee:ff", interface_name="eth8"
+                )
 
         assert result == SpeedtestTriggerResult(
             route="devmgr_speedtest", targeted=True, interface_name="eth8"
         )
-        assert recorded == [(route1, {"interface_name": "eth8"})]
+        assert recorded == [(route1, {"cmd": "speedtest", "interface_name": "eth8"})]
 
     @pytest.mark.parametrize(
         "rejection_kwargs",
