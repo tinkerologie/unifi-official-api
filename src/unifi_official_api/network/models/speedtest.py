@@ -73,10 +73,12 @@ def _coerce_optional_non_negative_float(value: object) -> float | None:
     """Coerce a speedtest metric to a finite non-negative float, or None."""
     if isinstance(value, bool):
         return None
+    raw: int | float | str
     if isinstance(value, str):
-        raw: int | float | str = value.strip()
-        if not raw:
+        text = value.strip()
+        if not text or not text.isascii() or "_" in text:
             return None
+        raw = text
     elif isinstance(value, (int, float)):
         raw = value
     else:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -413,33 +414,38 @@ class TestSpeedtestResultModel:
         assert camel_aliases.upload_mbps == 45.5
         assert camel_aliases.latency_ms == 0.0
 
-    def test_invalid_and_overflow_metrics_coerced_to_none(self) -> None:
-        """Coerces negative, boolean, non-finite, overflow, and wrong-type values to None."""
-        bad_record = SpeedtestResult.model_validate(
+    def test_non_string_id_and_non_dict_server_coerced_to_none(self) -> None:
+        """Coerces non-string id and non-dict server metadata to None."""
+        record = SpeedtestResult.model_validate(
             {
-                "download_mbps": -5.0,
-                "upload_mbps": True,
-                "latency_ms": float("nan"),
+                "id": 12345,
                 "server": "not-a-dict",
             }
         )
-        assert bad_record.download_mbps is None
-        assert bad_record.upload_mbps is None
-        assert bad_record.latency_ms is None
-        assert bad_record.server is None
+        assert record.id is None
+        assert record.server is None
 
-        overflow_record = SpeedtestResult.model_validate(
+    @pytest.mark.parametrize(
+        "zero_metric",
+        [-0.0, "-0.0"],
+        ids=["neg-zero-float", "neg-zero-str"],
+    )
+    def test_negative_zero_metrics_normalized_to_positive_zero(
+        self,
+        zero_metric: float | str,
+    ) -> None:
+        """Normalizes negative zero float and string metrics to +0.0."""
+        record = SpeedtestResult.model_validate(
             {
-                "id": 12345,
-                "download_mbps": 10**400,
-                "upload_mbps": float("inf"),
-                "latency_ms": "fast",
+                "download_mbps": zero_metric,
+                "upload_mbps": zero_metric,
+                "latency_ms": zero_metric,
             }
         )
-        assert overflow_record.id is None
-        assert overflow_record.download_mbps is None
-        assert overflow_record.upload_mbps is None
-        assert overflow_record.latency_ms is None
+        for val in (record.download_mbps, record.upload_mbps, record.latency_ms):
+            assert val is not None
+            assert val == 0.0
+            assert math.copysign(1.0, val) == 1.0
 
     @pytest.mark.parametrize(
         "invalid_metric",
@@ -447,6 +453,10 @@ class TestSpeedtestResultModel:
             "",
             "   ",
             "fast",
+            "1_000",
+            "1_2.3",
+            "١٢٣",
+            "\uff11\uff12\uff13",
             "-1",
             "-0.5",
             "-1.2",
@@ -470,6 +480,10 @@ class TestSpeedtestResultModel:
             "empty-str",
             "whitespace-str",
             "non-numeric-str",
+            "underscored-int-str",
+            "underscored-float-str",
+            "arabic-indic-digits",
+            "fullwidth-digits",
             "neg-int-str",
             "neg-float-str",
             "neg-decimal-str",
