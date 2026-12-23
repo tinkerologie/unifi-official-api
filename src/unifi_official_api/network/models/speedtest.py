@@ -71,15 +71,23 @@ _FIELD_ALIASES: dict[str, tuple[str, ...]] = {
 
 def _coerce_optional_non_negative_float(value: object) -> float | None:
     """Coerce a speedtest metric to a finite non-negative float, or None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        raw: int | float | str = value.strip()
+        if not raw:
+            return None
+    elif isinstance(value, (int, float)):
+        raw = value
+    else:
         return None
     try:
-        numeric = float(value)
-    except OverflowError:
+        numeric = float(raw)
+    except ValueError, OverflowError:
         return None
     if not math.isfinite(numeric) or numeric < 0:
         return None
-    return numeric
+    return 0.0 if numeric == 0 else numeric
 
 
 def _coerce_optional_timestamp(value: object) -> datetime | None:

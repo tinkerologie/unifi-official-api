@@ -178,7 +178,7 @@ class SpeedtestEndpoint:
 
         When ``interface_name`` is provided, tries the three known targeted
         firmware routes in order:
-        1. ``POST /cmd/devmgr/speedtest`` with ``{"interface_name": interface_name}``
+        1. ``POST /cmd/devmgr/speedtest`` with ``cmd="speedtest"`` and ``interface_name``
         2. ``POST /cmd/devmgr`` with ``cmd="speedtest"``, ``mac``, and ``interface_name``
         3. ``POST /v2/api/site/{site_name}/speedtest`` with ``{"interface_name": interface_name}``
 
@@ -229,7 +229,7 @@ class SpeedtestEndpoint:
             (
                 "devmgr_speedtest",
                 self._client.build_legacy_api_path(cleaned_site, "/cmd/devmgr/speedtest"),
-                {"interface_name": cleaned_iface},
+                {"cmd": "speedtest", "interface_name": cleaned_iface},
             ),
             (
                 "devmgr_targeted",
