@@ -115,7 +115,7 @@ class TestMaxCoverage:
         assert net_remote_client.console_id == "console-123"
 
         mock_aioresponse.get(
-            "https://192.168.1.1/proxy/network/integration/v1/sites?filter=name%3DDefault",
+            "https://192.168.1.1/proxy/network/integration/v1/sites?offset=0&limit=100&filter=name%3DDefault",
             payload={"data": [{"id": "default", "name": "Default", "isOwner": True}]},
         )
         mock_aioresponse.get(

@@ -354,6 +354,28 @@ use the same request budget share these limits.
 The property that shows that a listing has a valid list shape and no
 rejected records.
 
+#### Page envelope
+
+A list response from the Network Integration API that contains `offset`,
+`limit`, `count`, `totalCount`, and `data`.
+
+Use listing completeness for a valid list shape with no rejected records.
+
+#### Page method
+
+An endpoint method that returns one typed page envelope, such as
+`SwitchingEndpoint.get_lags`.
+
+Use list method for a method that returns a flat list of models.
+
+#### List method
+
+An endpoint method (`get_all` or `list_*`) that returns a flat list of models.
+A list method fetches all pages automatically when the caller omits `offset`
+and `limit`.
+
+Use page method for a method that returns one typed page envelope.
+
 #### Firewall zone
 
 A group of networks to which a firewall policy can apply.

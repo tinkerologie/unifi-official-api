@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.10.2] - 2026-12-27
+
+### Fixed
+
+- Auto-paginate `DevicesEndpoint.get_all()` and `DevicesEndpoint.get_pending_adoption()` across all pages (`page_size=100`) when `offset` and `limit` are omitted so sites with more than 25 adopted or pending Network devices are no longer truncated at the Network Integration API's default 25-item limit (#146, tinkerologie/ha-unifi-insights#638).
+- Auto-paginate the remaining 16 Network Integration API list methods (`SitesEndpoint.get_all`, `WifiEndpoint.get_all`, `NetworksEndpoint.get_all`, `FirewallEndpoint.list_zones`, `ACLEndpoint.get_all`, `DNSEndpoint.get_all`, `HotspotGuestsEndpoint.get_all`, `ResourcesEndpoint.get_wan_interfaces` / `get_vpn_tunnels` / `get_vpn_servers` / `get_radius_profiles` / `get_device_tags`, and `TrafficEndpoint.get_all_lists` / `get_dpi_categories` / `get_dpi_applications` / `get_countries`) via a shared `list_paginated` helper while preserving single-page manual pagination when `offset` or `limit` is supplied, per-endpoint ADR-0004 validation, transport flags, and explicit `limit` clamping/validation (#147).
+- Preserve parsed items from unwrapped list responses during auto-pagination and guard loop termination against missing/non-integer/boolean `totalCount` and non-positive/boolean `count` while continuing past controller-enforced page caps smaller than `page_size` (#146, #147).
+
+### Changed
+
+- Unify `ACLEndpoint.get_all`, `DNSEndpoint.get_all`, and `HotspotGuestsEndpoint.get_all` pagination parameter defaults from `offset=0, limit=25` to `offset=None, limit=None` so bare calls auto-paginate consistently with all other Network list methods while keeping explicit single-page calls and `HotspotGuestsEndpoint` bounds validation intact (#147).
+- Document the Network Integration API pagination contract in `docs/adr/0008-automatic-pagination-for-network-list-endpoints.md` and define `Page envelope` and `Page method` in `GLOSSARY.md` (#147).
+
 ## [3.10.1] - 2026-12-23
 
 ### Fixed

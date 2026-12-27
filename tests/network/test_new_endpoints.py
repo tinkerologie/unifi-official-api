@@ -537,7 +537,7 @@ class TestTrafficEndpoint:
         """Test getting DPI categories."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/categories",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/categories?offset=0&limit=100",
                 payload={"data": [{"id": 1, "name": "Streaming"}]},
             )
 
@@ -552,7 +552,7 @@ class TestTrafficEndpoint:
         """Test getting DPI categories with empty response."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/categories",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/categories?offset=0&limit=100",
                 payload={"data": []},
             )
 
@@ -566,7 +566,7 @@ class TestTrafficEndpoint:
         """Test getting DPI applications."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/applications",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/applications?offset=0&limit=100",
                 payload={"data": [{"id": 1, "name": "Netflix"}]},
             )
 
@@ -581,7 +581,7 @@ class TestTrafficEndpoint:
         """Test getting DPI applications with empty response."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/applications",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/applications?offset=0&limit=100",
                 payload={"data": []},
             )
 
@@ -595,7 +595,7 @@ class TestTrafficEndpoint:
         """Test getting countries."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/countries",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/countries?offset=0&limit=100",
                 payload={"data": [{"code": "US", "name": "United States"}]},
             )
 
@@ -610,7 +610,7 @@ class TestTrafficEndpoint:
         """Test getting countries with empty response."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/countries",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/countries?offset=0&limit=100",
                 payload={"data": []},
             )
 
@@ -1066,7 +1066,7 @@ class TestDeviceActions:
         """Test getting devices pending adoption."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/pending-devices",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/pending-devices?offset=0&limit=100",
                 payload={"data": [{"id": "dev-1", "mac": "aa:bb:cc:dd:ee:ff"}]},
             )
 
@@ -1080,7 +1080,7 @@ class TestDeviceActions:
         """Test getting devices pending adoption when empty."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/pending-devices",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/pending-devices?offset=0&limit=100",
                 payload={"data": []},
             )
 
@@ -1390,7 +1390,7 @@ class TestTrafficAdditional:
         """Test DPI categories when data is a single dict."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/categories",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/categories?offset=0&limit=100",
                 payload={"data": {"id": "cat-1", "name": "Test"}},
             )
 
@@ -1405,7 +1405,7 @@ class TestTrafficAdditional:
         """Test DPI applications when data is a single dict."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/applications",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/dpi/applications?offset=0&limit=100",
                 payload={"data": {"id": "app-1", "name": "Test"}},
             )
 
@@ -1420,7 +1420,7 @@ class TestTrafficAdditional:
         """Test countries when data is a single dict."""
         with aioresponses() as m:
             m.get(
-                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/countries",
+                "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/countries?offset=0&limit=100",
                 payload={"data": {"code": "US", "name": "USA"}},
             )
 

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from ...validation import require_record
 from ..models.stack import SwitchStack
-from .lags import _list_paginated
+from ._pagination import list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -54,7 +54,14 @@ class StacksEndpoint:
 
         """
         path = self._client.build_api_path(f"/sites/{site_id}/switching/switch-stacks")
-        return await _list_paginated(self._client, path, SwitchStack, offset, limit, filter_str)
+        return await list_paginated(
+            self._client,
+            path,
+            SwitchStack,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+        )
 
     async def get(self, site_id: str, switch_stack_id: str) -> SwitchStack:
         """

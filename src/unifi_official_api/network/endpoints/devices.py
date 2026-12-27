@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
+from pydantic import ValidationError
+
 from ...exceptions import UniFiValidationError
-from ...validation import require_record
+from ...validation import require_record, sanitized_validation_fields
 from ..models import (
     Device,
     LegacyOutletMetrics,
@@ -14,6 +16,7 @@ from ..models import (
     PortBytesMetrics,
     parse_outlet_metrics,
 )
+from ._pagination import list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -69,6 +72,23 @@ LED_BRIGHTNESS_MIN: Final[int] = 0
 LED_BRIGHTNESS_MAX: Final[int] = 100
 
 
+def _parse_device_page(items: list[Any], *, label: str) -> list[Device]:
+    """Parse one page of devices, skipping malformed records without logging values."""
+    devices: list[Device] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            devices.append(Device.model_validate(item))
+        except ValidationError as err:
+            _LOGGER.warning(
+                "Failed to validate %s (%s)",
+                label,
+                sanitized_validation_fields(err, model=Device),
+            )
+    return devices
+
+
 class DevicesEndpoint:
     """Endpoint for managing UniFi network devices."""
 
@@ -93,46 +113,29 @@ class DevicesEndpoint:
         """
         List all adopted devices on a site.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Number of devices to skip (pagination).
-            limit: Maximum number of devices to return.
+            offset: Number of devices to skip (single-page fetch when set).
+            limit: Maximum number of devices to return (single-page fetch when set).
             filter_str: Filter string for device properties.
 
         Returns:
             List of devices.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path(f"/sites/{site_id}/devices")
-        response = await self._client._get(path, params=params if params else None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            devices: list[Device] = []
-            for item in data:
-                if not isinstance(item, dict):
-                    continue
-                try:
-                    devices.append(Device.model_validate(item))
-                except Exception as err:
-                    _LOGGER.warning(
-                        "Failed to validate device (%s): %s",
-                        item.get("id") or item.get("name") or "unknown",
-                        err,
-                    )
-            return devices
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            Device,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            parse_page=lambda items: _parse_device_page(items, label="device"),
+        )
 
     async def get(self, site_id: str, device_id: str) -> Device:
         """
@@ -256,45 +259,28 @@ class DevicesEndpoint:
         """
         List devices pending adoption.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
-            offset: Number of devices to skip (pagination).
-            limit: Maximum number of devices to return.
+            offset: Number of devices to skip (single-page fetch when set).
+            limit: Maximum number of devices to return (single-page fetch when set).
             filter_str: Filter string for device properties.
 
         Returns:
             List of devices pending adoption.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path("/pending-devices")
-        response = await self._client._get(path, params=params if params else None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            devices = []
-            for item in data:
-                if not isinstance(item, dict):
-                    continue
-                try:
-                    devices.append(Device.model_validate(item))
-                except Exception as err:
-                    _LOGGER.warning(
-                        "Failed to validate pending device (%s): %s",
-                        item.get("id") or item.get("name") or "unknown",
-                        err,
-                    )
-            return devices
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            Device,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            parse_page=lambda items: _parse_device_page(items, label="pending device"),
+        )
 
     async def get_statistics(
         self,

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ...validation import created_record, parse_records, require_record, written_record
+from ...validation import created_record, require_record, written_record
 from ..models.acl import ACLAction, ACLRule, ACLRuleOrdering, ACLRuleType
+from ._pagination import list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -28,17 +29,20 @@ class ACLEndpoint:
         self,
         site_id: str,
         *,
-        offset: int = 0,
-        limit: int = 25,
+        offset: int | None = None,
+        limit: int | None = None,
         filter_str: str | None = None,
     ) -> list[ACLRule]:
         """
         List all ACL rules.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Pagination offset.
-            limit: Maximum results (max 200).
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results, max 200 (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
                 Example: "action.eq('BLOCK')" or "and(enabled.eq(true), type.eq('IPV4'))"
 
@@ -50,19 +54,16 @@ class ACLEndpoint:
 
         """
         path = self._client.build_api_path(f"/sites/{site_id}/acl-rules")
-        params: dict[str, Any] = {"offset": offset, "limit": min(limit, 200)}
-        if filter_str:
-            params["filter"] = filter_str
-
-        response = await self._client._get(path, params=params)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(ACLRule, data, "ACL rule")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            ACLRule,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="ACL rule",
+            max_limit=200,
+        )
 
     async def get(self, site_id: str, rule_id: str) -> ACLRule:
         """

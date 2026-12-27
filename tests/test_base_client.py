@@ -35,7 +35,7 @@ class TestBaseClientErrorHandling:
         """Test 401 unauthorized raises authentication error."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites",
+                f"{base_url}/proxy/network/integration/v1/sites?offset=0&limit=100",
                 status=401,
                 body="Unauthorized",
             )
@@ -51,7 +51,7 @@ class TestBaseClientErrorHandling:
         """Test 403 forbidden raises authentication error."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites",
+                f"{base_url}/proxy/network/integration/v1/sites?offset=0&limit=100",
                 status=403,
                 body="Forbidden",
             )
@@ -83,7 +83,7 @@ class TestBaseClientErrorHandling:
         """Test 429 rate limit raises rate limit error."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites",
+                f"{base_url}/proxy/network/integration/v1/sites?offset=0&limit=100",
                 status=429,
                 body="Too Many Requests",
                 headers={"Retry-After": "30"},
@@ -100,7 +100,7 @@ class TestBaseClientErrorHandling:
         """Test 429 rate limit without Retry-After header."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites",
+                f"{base_url}/proxy/network/integration/v1/sites?offset=0&limit=100",
                 status=429,
                 body="Too Many Requests",
             )
@@ -116,7 +116,7 @@ class TestBaseClientErrorHandling:
         """Test 500 server error raises response error."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites",
+                f"{base_url}/proxy/network/integration/v1/sites?offset=0&limit=100",
                 status=500,
                 body="Internal Server Error",
             )
@@ -132,7 +132,7 @@ class TestBaseClientErrorHandling:
         """Test handling of empty response."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites",
+                f"{base_url}/proxy/network/integration/v1/sites?offset=0&limit=100",
                 status=200,
                 body="",
             )
@@ -147,7 +147,7 @@ class TestBaseClientErrorHandling:
         """Test handling of non-JSON response."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites",
+                f"{base_url}/proxy/network/integration/v1/sites?offset=0&limit=100",
                 status=200,
                 body="Not JSON content",
                 content_type="text/plain",
@@ -182,7 +182,7 @@ class TestNetworkEndpoints:
         """Test listing sites."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites",
+                f"{base_url}/proxy/network/integration/v1/sites?offset=0&limit=100",
                 payload={"data": [{"id": "site-1", "name": "Default"}]},
             )
 
@@ -204,7 +204,7 @@ class TestNetworkEndpoints:
         """Test listing networks."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites/{site_id}/networks",
+                f"{base_url}/proxy/network/integration/v1/sites/{site_id}/networks?offset=0&limit=100",
                 payload={"data": [{"id": "net-1", "name": "LAN", "vlan": 1}]},
             )
 
@@ -275,7 +275,7 @@ class TestNetworkEndpoints:
         """Test listing WiFi networks."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites/{site_id}/wifi/broadcasts",
+                f"{base_url}/proxy/network/integration/v1/sites/{site_id}/wifi/broadcasts?offset=0&limit=100",
                 payload={"data": [{"id": "wifi-1", "name": "Home WiFi", "ssid": "Home"}]},
             )
 
@@ -306,7 +306,7 @@ class TestNetworkEndpoints:
         """Test listing firewall zones."""
         with aioresponses() as m:
             m.get(
-                f"{base_url}/proxy/network/integration/v1/sites/{site_id}/firewall/zones",
+                f"{base_url}/proxy/network/integration/v1/sites/{site_id}/firewall/zones?offset=0&limit=100",
                 payload={"data": [{"id": "zone-1", "name": "LAN"}]},
             )
 

@@ -72,7 +72,7 @@ class TestUniFiNetworkClient:
     ) -> None:
         """Test getting sites."""
         mock_aioresponse.get(
-            "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/sites",
+            "https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/sites?offset=0&limit=100",
             payload={"data": [{"id": "site-1", "name": "Test Site"}]},
         )
 
@@ -156,7 +156,7 @@ class TestDevicesEndpoint:
     ) -> None:
         """Test listing devices."""
         mock_aioresponse.get(
-            f"https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/sites/{site_id}/devices",
+            f"https://api.ui.com/v1/connector/consoles/test-console-id/network/integration/v1/sites/{site_id}/devices?offset=0&limit=100",
             payload={"data": [sample_device]},
         )
 

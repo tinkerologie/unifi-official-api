@@ -200,10 +200,10 @@ def test_client_exposes_the_endpoint() -> None:
 
 
 async def test_get_all_local(mock_aioresponse: aioresponses) -> None:
-    """get_all sends offset, limit and filter and parses the page's data."""
+    """get_all auto-paginates with limit=100 and filter and parses the page's data."""
     mock_aioresponse.get(
         re.compile(re.escape(LOCAL_BASE) + r"\?.*"),
-        payload={"offset": 0, "limit": 25, "count": 1, "totalCount": 1, "data": [GUEST_DOC]},
+        payload={"offset": 0, "limit": 100, "count": 1, "totalCount": 1, "data": [GUEST_DOC]},
     )
     async with _local() as client:
         guests = await client.hotspot_guests.get_all(
@@ -216,7 +216,7 @@ async def test_get_all_local(mock_aioresponse: aioresponses) -> None:
     assert url.with_query(None) == URL(LOCAL_BASE)
     assert kwargs["params"] == {
         "offset": 0,
-        "limit": 25,
+        "limit": 100,
         "filter": "guestDetails.roomNumber.eq('101')",
     }
 
