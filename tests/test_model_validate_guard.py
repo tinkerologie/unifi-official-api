@@ -33,11 +33,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("network/endpoints/clients.py", "ClientsEndpoint._fetch_page"): (
         "listing page: catches the error and skips the item"
     ),
-    ("network/endpoints/devices.py", "DevicesEndpoint.get_all"): (
-        "listing: catches the error and skips the item"
-    ),
-    ("network/endpoints/devices.py", "DevicesEndpoint.get_pending_adoption"): (
-        "listing: catches the error and skips the item"
+    ("network/endpoints/devices.py", "_parse_device_page"): (
+        "listing page: catches the error and skips the item"
     ),
     ("network/endpoints/firewall.py", "FirewallEndpoint._parse_rules_response"): (
         "lenient listing: catches ValidationError and skips the rule"
@@ -69,8 +66,8 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("network/endpoints/routes.py", "RoutesEndpoint.list_routes"): (
         "lenient listing: catches the error and skips the route"
     ),
-    ("network/endpoints/sites.py", "SitesEndpoint.get_all"): (
-        "listing: catches ValidationError and skips the site"
+    ("network/endpoints/sites.py", "_parse_site_page"): (
+        "listing page: catches ValidationError and skips the site"
     ),
     ("network/endpoints/static_routes.py", "StaticRoutesEndpoint._parse_strict"): (
         "strict listing: catches ValidationError, raises UniFiValidationError outside the handler"

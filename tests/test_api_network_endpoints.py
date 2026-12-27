@@ -1276,10 +1276,14 @@ async def test_devices_get_all_params_and_fallback_branches() -> None:
     )
     client = _client(session)
 
-    # 1. filter_str
+    # 1. filter_str (auto-paginated)
     res_f = await client.devices.get_all("default", filter_str="state.eq(ONLINE)")
     assert len(res_f) == 1
-    assert session.requests[0]["params"] == {"filter": "state.eq(ONLINE)"}
+    assert session.requests[0]["params"] == {
+        "offset": 0,
+        "limit": 100,
+        "filter": "state.eq(ONLINE)",
+    }
 
     # 2. offset only
     res_o = await client.devices.get_all("default", offset=5)

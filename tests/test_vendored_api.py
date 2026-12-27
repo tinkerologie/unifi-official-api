@@ -380,7 +380,7 @@ async def test_sites_get_all_handles_missing_id_payload() -> None:
     assert result[0].internal_reference == "default"
     assert result[0].name == "Default"
     client._get.assert_awaited_once_with(
-        client.build_api_path("/sites"), params=None, expected_unsupported=False
+        client.build_api_path("/sites"), params={"offset": 0, "limit": 100}
     )
 
 
@@ -4299,7 +4299,7 @@ async def test_traffic_get_countries_unscoped_and_paged() -> None:
     assert result[0].code == "US"
     client._get.assert_awaited_once_with(
         client.build_api_path("/countries"),
-        params=None,
+        params={"offset": 0, "limit": 100},
     )
 
 

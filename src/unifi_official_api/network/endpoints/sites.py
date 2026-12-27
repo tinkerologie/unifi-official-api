@@ -7,12 +7,28 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from ...validation import sanitized_validation_fields
 from ..models import Site
+from ._pagination import list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _parse_site_page(items: list[Any]) -> list[Site]:
+    """Parse one page of sites, skipping malformed records without logging values."""
+    sites: list[Site] = []
+    for item in items:
+        try:
+            sites.append(Site.model_validate(item))
+        except ValidationError as err:
+            _LOGGER.warning(
+                "Skipping site that failed to parse (%s)",
+                sanitized_validation_fields(err, model=Site),
+            )
+    return sites
 
 
 class SitesEndpoint:
@@ -39,9 +55,12 @@ class SitesEndpoint:
         """
         List all sites.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
-            offset: Number of sites to skip (pagination).
-            limit: Maximum number of sites to return.
+            offset: Number of sites to skip (single-page fetch when set).
+            limit: Maximum number of sites to return (single-page fetch when set).
             filter_str: Filter string for site properties.
             expected_unsupported: Whether a non-JSON 2xx response is an
                 expected unsupported-endpoint signal - a console without the
@@ -52,40 +71,17 @@ class SitesEndpoint:
             List of sites.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path("/sites")
-        response = await self._client._get(
+        return await list_paginated(
+            self._client,
             path,
-            params=params if params else None,
+            Site,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            parse_page=_parse_site_page,
             expected_unsupported=expected_unsupported,
         )
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            sites: list[Site] = []
-            for item in data:
-                try:
-                    sites.append(Site.model_validate(item))
-                except ValidationError as err:
-                    _LOGGER.warning(
-                        "Skipping site that failed to parse (id=%s): %s",
-                        item.get("id") or item.get("internalReference")
-                        if isinstance(item, dict)
-                        else "?",
-                        err,
-                    )
-            return sites
-        return []
 
     async def get_legacy_all(self) -> list[dict[str, Any]]:
         """

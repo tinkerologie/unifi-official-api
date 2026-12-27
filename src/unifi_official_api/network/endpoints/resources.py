@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from ...validation import parse_records
 from ..models.resources import (
     DeviceTag,
     RADIUSProfile,
@@ -12,6 +11,7 @@ from ..models.resources import (
     VPNTunnel,
     WANInterface,
 )
+from ._pagination import list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -43,10 +43,13 @@ class ResourcesEndpoint:
         """
         List all WAN interfaces.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Pagination offset.
-            limit: Maximum results.
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results (single-page fetch when set).
             filter_str: Unsupported by getWansOverviewPage; ignored.
 
         Returns:
@@ -56,22 +59,16 @@ class ResourcesEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-
         path = self._client.build_api_path(f"/sites/{site_id}/wans")
-        response = await self._client._get(path, params=params or None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(WANInterface, data, "WAN interface")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            WANInterface,
+            offset=offset,
+            limit=limit,
+            filter_str=None,
+            resource_name="WAN interface",
+        )
 
     # VPN Tunnels
 
@@ -86,10 +83,13 @@ class ResourcesEndpoint:
         """
         List all site-to-site VPN tunnels.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Pagination offset.
-            limit: Maximum results.
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
 
         Returns:
@@ -99,24 +99,16 @@ class ResourcesEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path(f"/sites/{site_id}/vpn/site-to-site-tunnels")
-        response = await self._client._get(path, params=params or None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(VPNTunnel, data, "VPN tunnel")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            VPNTunnel,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="VPN tunnel",
+        )
 
     # VPN Servers
 
@@ -131,10 +123,13 @@ class ResourcesEndpoint:
         """
         List all VPN servers.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Pagination offset.
-            limit: Maximum results.
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
 
         Returns:
@@ -144,24 +139,16 @@ class ResourcesEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path(f"/sites/{site_id}/vpn/servers")
-        response = await self._client._get(path, params=params if params else None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(VPNServer, data, "VPN server")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            VPNServer,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="VPN server",
+        )
 
     # RADIUS Profiles
 
@@ -176,10 +163,13 @@ class ResourcesEndpoint:
         """
         List all RADIUS profiles.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Pagination offset.
-            limit: Maximum results.
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
 
         Returns:
@@ -189,24 +179,16 @@ class ResourcesEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path(f"/sites/{site_id}/radius/profiles")
-        response = await self._client._get(path, params=params if params else None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(RADIUSProfile, data, "RADIUS profile")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            RADIUSProfile,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="RADIUS profile",
+        )
 
     # Device Tags
 
@@ -221,10 +203,13 @@ class ResourcesEndpoint:
         """
         List all device tags.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Pagination offset.
-            limit: Maximum results.
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
 
         Returns:
@@ -234,21 +219,13 @@ class ResourcesEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path(f"/sites/{site_id}/device-tags")
-        response = await self._client._get(path, params=params if params else None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(DeviceTag, data, "Device tag")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            DeviceTag,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="Device tag",
+        )

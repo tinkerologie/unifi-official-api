@@ -760,11 +760,11 @@ async def test_resources_get_wan_interfaces_pins_spec_request_and_branches() -> 
         "limit": 10,
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     wans2 = await client.resources.get_wan_interfaces("default")
     assert len(wans2) == 1
     req2 = session.requests[1]
-    assert req2["params"] is None
+    assert req2["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.resources.get_wan_interfaces("default") == []
@@ -801,9 +801,9 @@ async def test_resources_get_vpn_tunnels_pins_spec_request_and_branches() -> Non
     )
     assert req1["params"] == {"offset": 5, "limit": 20, "filter": "status.eq('UP')"}
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.resources.get_vpn_tunnels("default")) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.resources.get_vpn_tunnels("default") == []
@@ -843,9 +843,9 @@ async def test_resources_get_vpn_servers_pins_spec_request_and_branches() -> Non
         "filter": "enabled.eq(true)",
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.resources.get_vpn_servers("default")) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.resources.get_vpn_servers("default") == []
@@ -886,9 +886,9 @@ async def test_resources_get_radius_profiles_pins_spec_request_and_branches() ->
         "filter": "enabled.eq(true)",
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.resources.get_radius_profiles("default")) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.resources.get_radius_profiles("default") == []
@@ -928,9 +928,9 @@ async def test_resources_get_device_tags_pins_spec_request_and_branches() -> Non
         "filter": "name.eq('Cores')",
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.resources.get_device_tags("default")) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.resources.get_device_tags("default") == []
@@ -973,9 +973,9 @@ async def test_networks_get_all_pins_spec_request_and_branches() -> None:
         "filter": "vlanId.eq(1)",
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.networks.get_all("default")) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.networks.get_all("default") == []
@@ -1335,9 +1335,9 @@ async def test_traffic_get_all_lists_pins_spec_request_and_branches() -> None:
         "filter": "type.eq('PORTS')",
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.traffic.get_all_lists("default")) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.traffic.get_all_lists("default") == []
@@ -1555,9 +1555,9 @@ async def test_traffic_get_dpi_categories_pins_spec_request_and_branches() -> No
         "filter": "name.eq('Streaming Media')",
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.traffic.get_dpi_categories()) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.traffic.get_dpi_categories() == []
@@ -1597,9 +1597,9 @@ async def test_traffic_get_dpi_applications_pins_spec_request_and_branches() -> 
         "filter": "categoryId.eq('cat-1')",
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.traffic.get_dpi_applications()) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.traffic.get_dpi_applications() == []
@@ -1631,9 +1631,9 @@ async def test_traffic_get_countries_pins_spec_request_and_branches() -> None:
     assert req1["url"] == "https://192.168.1.1/proxy/network/integration/v1/countries"
     assert req1["params"] == {"offset": 0, "limit": 200, "filter": "code.eq('US')"}
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.traffic.get_countries()) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.traffic.get_countries() == []
@@ -1684,9 +1684,9 @@ async def test_firewall_list_zones_pins_spec_request_and_branches() -> None:
         "filter": "name.eq('Internal')",
     }
 
-    # 2. Raw list with no params
+    # 2. Raw list with default auto-pagination params
     assert len(await client.firewall.list_zones("default")) == 1
-    assert session.requests[1]["params"] is None
+    assert session.requests[1]["params"] == {"offset": 0, "limit": 100}
 
     # 3. None response
     assert await client.firewall.list_zones("default") == []

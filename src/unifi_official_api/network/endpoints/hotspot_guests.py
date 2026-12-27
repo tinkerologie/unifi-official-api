@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from ...exceptions import UniFiValidationError
-from ...validation import created_record, parse_record, parse_records, require_record
+from ...validation import created_record, parse_record, require_record
 from ..models.hotspot_guest import (
     HotspotGuest,
     HotspotGuestPersonalWifiPassword,
     HotspotGuestUnauthorizationResult,
 )
+from ._pagination import is_strict_int, list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -79,22 +80,26 @@ class HotspotGuestsEndpoint:
         self,
         site_id: str,
         *,
-        offset: int = 0,
-        limit: int = 25,
+        offset: int | None = None,
+        limit: int | None = None,
         filter_str: str | None = None,
     ) -> list[HotspotGuest]:
         """
-        List a page of hotspot guests.
+        List hotspot guests.
+
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided. When either is supplied,
+        fetches a single page and validates the argument bounds.
 
         Args:
             site_id: The site ID.
-            offset: Pagination offset (0 or more).
-            limit: Page size, 0 to 200.
+            offset: Pagination offset, 0 or more (single-page fetch when set).
+            limit: Page size, 0 to 200 (single-page fetch when set).
             filter_str: Filter query string using API filter syntax, for example
                 ``guestDetails.roomNumber.eq('101')``.
 
         Returns:
-            The guests on this page.
+            List of hotspot guests.
 
         Raises:
             UniFiValidationError: If ``offset`` or ``limit`` is out of range.
@@ -102,26 +107,25 @@ class HotspotGuestsEndpoint:
                 the failing fields only.
 
         """
-        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        if offset is not None and (not is_strict_int(offset) or offset < 0):
             raise UniFiValidationError("offset must be an integer of 0 or more")
-        if (
-            isinstance(limit, bool)
-            or not isinstance(limit, int)
-            or not 0 <= limit <= HOTSPOT_GUEST_MAX_LIMIT
+        if limit is not None and (
+            not is_strict_int(limit) or not 0 <= limit <= HOTSPOT_GUEST_MAX_LIMIT
         ):
             msg = f"limit must be an integer from 0 to {HOTSPOT_GUEST_MAX_LIMIT}"
             raise UniFiValidationError(msg)
-        params: dict[str, Any] = {"offset": offset, "limit": limit}
-        if filter_str:
-            params["filter"] = filter_str
 
-        response = await self._client._get(
-            self._path(site_id), params=params, expected_unsupported=True, log_body=False
+        return await list_paginated(
+            self._client,
+            self._path(site_id),
+            HotspotGuest,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="Hotspot guest",
+            expected_unsupported=True,
+            log_body=False,
         )
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if not isinstance(data, list):
-            return []
-        return parse_records(HotspotGuest, data, "Hotspot guest")
 
     async def get(self, site_id: str, guest_id: str) -> HotspotGuest:
         """

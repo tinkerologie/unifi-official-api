@@ -15,6 +15,7 @@ See the [glossary](../../GLOSSARY.md) for project terms.
 | [0005](0005-bounded-per-client-rate-limit-retries.md) | Bounded rate-limit retries (ownership superseded by ADR 0007) |
 | [0006](0006-optional-talkback-workers.md) | Optional talkback workers |
 | [0007](0007-explicit-shared-request-budgets.md) | Explicit shared request budgets |
+| [0008](0008-automatic-pagination-for-network-list-endpoints.md) | Automatic pagination for Network list endpoints |
 
 Use a new issue to change an existing contract. Add a new record that
 supersedes the previous record.

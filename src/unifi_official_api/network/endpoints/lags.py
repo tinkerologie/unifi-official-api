@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from pydantic import BaseModel
-
-from ...validation import parse_records, require_record
+from ...validation import require_record
 from ..models.lag import LAG, McLagDomain
+from ._pagination import list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -59,7 +58,14 @@ class LagsEndpoint:
 
         """
         path = self._client.build_api_path(f"/sites/{site_id}/switching/lags")
-        return await _list_paginated(self._client, path, LAG, offset, limit, filter_str)
+        return await list_paginated(
+            self._client,
+            path,
+            LAG,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+        )
 
     async def get(self, site_id: str, lag_id: str) -> LAG:
         """
@@ -105,7 +111,14 @@ class LagsEndpoint:
 
         """
         path = self._client.build_api_path(f"/sites/{site_id}/switching/mc-lag-domains")
-        return await _list_paginated(self._client, path, McLagDomain, offset, limit, filter_str)
+        return await list_paginated(
+            self._client,
+            path,
+            McLagDomain,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+        )
 
     async def get_mc_lag_domain(self, site_id: str, mc_lag_domain_id: str) -> McLagDomain:
         """
@@ -132,65 +145,3 @@ class LagsEndpoint:
             f"MC-LAG domain {mc_lag_domain_id}",
             id_key=None,
         )
-
-
-async def _list_paginated(
-    client: UniFiNetworkClient,
-    path: str,
-    model: type,
-    offset: int | None,
-    limit: int | None,
-    filter_str: str | None,
-) -> list[Any]:
-    """
-    Fetch a paginated Network list resource that returns ``totalCount``.
-
-    When ``offset``/``limit`` are provided a single page is returned. Otherwise
-    all pages are fetched using the ``count``/``totalCount`` envelope.
-    """
-    if offset is not None or limit is not None:
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-        response = await client._get(path, params=params if params else None)
-        return _parse_items(response, model)
-
-    page_size = 100
-    current_offset = 0
-    results: list[Any] = []
-
-    while True:
-        params = {"offset": current_offset, "limit": page_size}
-        if filter_str:
-            params["filter"] = filter_str
-
-        response = await client._get(path, params=params)
-        if not isinstance(response, dict):
-            break
-
-        results.extend(_parse_items(response, model))
-
-        total_count = response.get("totalCount")
-        count = response.get("count", 0)
-        if total_count is None or not isinstance(count, int) or count == 0:
-            break
-
-        current_offset += count
-        if current_offset >= total_count:
-            break
-
-    return results
-
-
-def _parse_items(response: Any, model: type[BaseModel]) -> list[Any]:
-    """Parse a wrapped or unwrapped list response into model instances."""
-    if response is None:
-        return []
-    data = response.get("data", response) if isinstance(response, dict) else response
-    if isinstance(data, list):
-        return parse_records(model, data, model.__name__)
-    return []

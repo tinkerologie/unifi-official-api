@@ -10,7 +10,6 @@ from pydantic import ValidationError
 from ...exceptions import UniFiNotFoundError, UniFiValidationError
 from ...validation import (
     created_record,
-    parse_records,
     require_record,
     response_record,
     sanitized_validation_fields,
@@ -21,6 +20,7 @@ from ..models.firewall import (
     FirewallPolicyOrdering,
     OrderedFirewallPolicyIds,
 )
+from ._pagination import list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -53,10 +53,13 @@ class FirewallEndpoint:
         """
         List all firewall zones.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Number of items to skip (pagination).
-            limit: Maximum number of items to return.
+            offset: Number of items to skip (single-page fetch when set).
+            limit: Maximum number of items to return (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
                 Example: "name.like('Internal*')" or "and(name.isNotNull(), id.eq('zone-1'))"
 
@@ -67,24 +70,16 @@ class FirewallEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = limit
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path(f"/sites/{site_id}/firewall/zones")
-        response = await self._client._get(path, params=params if params else None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(FirewallZone, data, "Firewall zone")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            FirewallZone,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="Firewall zone",
+        )
 
     async def get_zone(self, site_id: str, zone_id: str) -> FirewallZone:
         """

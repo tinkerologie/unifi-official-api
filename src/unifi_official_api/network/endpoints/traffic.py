@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from ...validation import created_record, parse_records, require_record, written_record
+from ...validation import created_record, require_record, written_record
 from ..models.traffic import (
     Country,
     DPIApplication,
@@ -12,6 +12,7 @@ from ..models.traffic import (
     TrafficMatchingList,
     TrafficMatchingType,
 )
+from ._pagination import list_paginated
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -46,10 +47,13 @@ class TrafficEndpoint:
         """
         List all traffic matching lists.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
             site_id: The site ID.
-            offset: Pagination offset.
-            limit: Maximum results (max 200).
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results, max 200 (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
                 Example: "type.eq('IP_ADDRESS')" or "name.like('block*')"
 
@@ -60,24 +64,17 @@ class TrafficEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = min(limit, 200)
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path(f"/sites/{site_id}/traffic-matching-lists")
-        response = await self._client._get(path, params=params or None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(TrafficMatchingList, data, "Traffic matching list")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            TrafficMatchingList,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="Traffic matching list",
+            max_limit=200,
+        )
 
     async def get_list(self, site_id: str, list_id: str) -> TrafficMatchingList:
         """
@@ -224,9 +221,12 @@ class TrafficEndpoint:
         """
         List all DPI categories.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
-            offset: Pagination offset.
-            limit: Maximum results (max 200).
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results, max 200 (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
 
         Returns:
@@ -236,24 +236,17 @@ class TrafficEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = min(limit, 200)
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path("/dpi/categories")
-        response = await self._client._get(path, params=params or None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(DPICategory, data, "DPI category")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            DPICategory,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="DPI category",
+            max_limit=200,
+        )
 
     async def get_dpi_applications(
         self,
@@ -265,9 +258,12 @@ class TrafficEndpoint:
         """
         List all DPI applications.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
-            offset: Pagination offset.
-            limit: Maximum results (max 200).
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results, max 200 (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
 
         Returns:
@@ -277,24 +273,17 @@ class TrafficEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = min(limit, 200)
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path("/dpi/applications")
-        response = await self._client._get(path, params=params or None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(DPIApplication, data, "DPI application")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            DPIApplication,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="DPI application",
+            max_limit=200,
+        )
 
     async def get_countries(
         self,
@@ -306,9 +295,12 @@ class TrafficEndpoint:
         """
         List all countries/regions.
 
+        Automatically paginates through all results when ``offset`` and
+        ``limit`` are not explicitly provided.
+
         Args:
-            offset: Pagination offset.
-            limit: Maximum results (max 200).
+            offset: Pagination offset (single-page fetch when set).
+            limit: Maximum results, max 200 (single-page fetch when set).
             filter_str: Filter query string using API filter syntax.
 
         Returns:
@@ -318,21 +310,14 @@ class TrafficEndpoint:
             UniFiResponseError: If an item in the response fails validation.
 
         """
-        params: dict[str, Any] = {}
-        if offset is not None:
-            params["offset"] = offset
-        if limit is not None:
-            params["limit"] = min(limit, 200)
-        if filter_str:
-            params["filter"] = filter_str
-
         path = self._client.build_api_path("/countries")
-        response = await self._client._get(path, params=params or None)
-
-        if response is None:
-            return []
-
-        data = response.get("data", response) if isinstance(response, dict) else response
-        if isinstance(data, list):
-            return parse_records(Country, data, "Country")
-        return []
+        return await list_paginated(
+            self._client,
+            path,
+            Country,
+            offset=offset,
+            limit=limit,
+            filter_str=filter_str,
+            resource_name="Country",
+            max_limit=200,
+        )
