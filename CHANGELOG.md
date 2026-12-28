@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the pure `parse_port_metrics(legacy_device)` helper (exported from `unifi_official_api.network` and `unifi_official_api.network.models` next to `parse_outlet_metrics`) so consumers that already hold `/stat/device` data can normalize per-port PoE, byte and system metrics without the extra per-device request; `DevicesEndpoint.get_port_metrics()` now delegates to it with identical results (#149).
+- Add `NetworksEndpoint.get_legacy_network_config_bundle(site_name)` and the frozen `LegacyNetworkConfigBundle` dataclass: one `rest/networkconf` read (with `log_body=False`) returns the VPN clients, site-to-site VPNs and WAN configurations that `list_vpn_clients()`, `list_site_to_site_vpns()` and `get_legacy_wan_configs()` return from three; its VPN clients hold only the fields `VpnClient` declares, so no password or private key is kept; an invalid WAN record sets `wan_configs=None` and `wan_error` without failing the VPN views (#149).
+
 ## [3.10.2] - 2026-12-27
 
 ### Fixed

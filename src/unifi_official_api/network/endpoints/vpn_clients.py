@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -19,6 +20,65 @@ if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
 
 _LOGGER = logging.getLogger(__name__)
+
+# Every key that fills a declared VpnClient field, by name or by alias.
+_VPN_CLIENT_KEYS = frozenset(VpnClient.model_fields) | {
+    field.alias for field in VpnClient.model_fields.values() if field.alias
+}
+
+
+def project_site_to_site_vpns(items: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Project ``rest/networkconf`` records to the site-to-site VPN tunnels.
+
+    Keeps only ``id``, ``name``, ``vpn_type`` and ``enabled`` of each ``site-vpn``
+    record, so no keys or peer secrets leave the endpoint.
+    """
+    return [
+        {
+            "id": tunnel_id,
+            "name": item.get("name"),
+            "vpn_type": item.get("vpn_type"),
+            "enabled": item.get("enabled") is not False,
+        }
+        for item in items
+        if item.get("purpose") == "site-vpn"
+        and isinstance(tunnel_id := item.get("_id") or item.get("id"), str)
+    ]
+
+
+def allowlist_vpn_client_fields(item: dict[str, Any]) -> dict[str, Any]:
+    """
+    Keep only the fields that ``VpnClient`` declares.
+
+    ``VpnClient`` allows extra fields, so a raw record would carry its
+    passwords and private keys into the model.
+    """
+    return {key: value for key, value in item.items() if key in _VPN_CLIENT_KEYS}
+
+
+def project_vpn_clients(items: Iterable[dict[str, Any]]) -> list[VpnClient]:
+    """
+    Validate the ``vpn-client`` records of a ``rest/networkconf`` read.
+
+    A record that fails validation is skipped; only its error type and the
+    names of the failing fields are logged.
+    """
+    clients: list[VpnClient] = []
+    for item in items:
+        if item.get("purpose") != "vpn-client":
+            continue
+        try:
+            clients.append(VpnClient.model_validate(item))
+        except ValidationError as err:
+            _LOGGER.debug(
+                "Skipping invalid VPN client item (%s: %s)",
+                type(err).__name__,
+                sanitized_validation_fields(err),
+            )
+            continue
+
+    return clients
 
 
 class VpnClientsEndpoint:
@@ -74,17 +134,7 @@ class VpnClientsEndpoint:
         """
         path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
         items = self._extract_items(await self._client._get(path))
-        return [
-            {
-                "id": tunnel_id,
-                "name": item.get("name"),
-                "vpn_type": item.get("vpn_type"),
-                "enabled": item.get("enabled") is not False,
-            }
-            for item in items
-            if item.get("purpose") == "site-vpn"
-            and isinstance(tunnel_id := item.get("_id") or item.get("id"), str)
-        ]
+        return project_site_to_site_vpns(items)
 
     async def list_vpn_connections(self, site_name: str = "default") -> list[dict[str, Any]]:
         """
@@ -137,22 +187,7 @@ class VpnClientsEndpoint:
         path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
         response = await self._client._get(path)
         items = self._extract_items(response)
-
-        clients: list[VpnClient] = []
-        for item in items:
-            if item.get("purpose") != "vpn-client":
-                continue
-            try:
-                clients.append(VpnClient.model_validate(item))
-            except ValidationError as err:
-                _LOGGER.debug(
-                    "Skipping invalid VPN client item (%s: %s)",
-                    type(err).__name__,
-                    sanitized_validation_fields(err),
-                )
-                continue
-
-        return clients
+        return project_vpn_clients(items)
 
     async def get_vpn_client(self, site_name: str, client_id: str) -> VpnClient:
         """

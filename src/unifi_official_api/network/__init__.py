@@ -15,6 +15,7 @@ from .models import (
     DeviceType,
     FirewallRule,
     FirewallZone,
+    LegacyNetworkConfigBundle,
     LegacyOutletMetrics,
     LegacyPortMetrics,
     LegacyWanConfig,
@@ -42,6 +43,7 @@ from .models import (
     WifiNetwork,
     WifiSecurity,
     parse_outlet_metrics,
+    parse_port_metrics,
 )
 
 __all__ = [
@@ -55,6 +57,7 @@ __all__ = [
     "DeviceType",
     "FirewallRule",
     "FirewallZone",
+    "LegacyNetworkConfigBundle",
     "LegacyOutletMetrics",
     "LegacyPortMetrics",
     "LegacyWanConfig",
@@ -84,4 +87,5 @@ __all__ = [
     "WifiNetwork",
     "WifiSecurity",
     "parse_outlet_metrics",
+    "parse_port_metrics",
 ]
