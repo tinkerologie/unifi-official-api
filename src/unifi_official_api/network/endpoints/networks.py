@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
@@ -13,9 +14,14 @@ from ...exceptions import (
     UniFiResponseError,
 )
 from ...validation import created_record, parse_records, require_record, written_record
-from ..models import LegacyWanConfig, Network
+from ..models import LegacyNetworkConfigBundle, LegacyWanConfig, Network
 from ..models.network import project_legacy_wan_fields
 from ._pagination import list_paginated
+from .vpn_clients import (
+    allowlist_vpn_client_fields,
+    project_site_to_site_vpns,
+    project_vpn_clients,
+)
 
 if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
@@ -45,6 +51,22 @@ def _is_legacy_wan_record(item: dict[str, Any]) -> bool:
             return False
     wan_group = item.get("wan_networkgroup")
     return isinstance(wan_group, str) and wan_group.strip().lower().startswith("wan")
+
+
+def project_legacy_wan_configs(items: Iterable[dict[str, Any]]) -> list[LegacyWanConfig]:
+    """
+    Validate the WAN records of a ``rest/networkconf`` read.
+
+    Filters to WAN records and projects only allowlisted non-secret fields
+    into ``LegacyWanConfig``, so PPPoE passwords, VPN keys and RADIUS secrets
+    never enter validation.
+
+    Raises:
+        UniFiResponseError: If a WAN record fails validation.
+
+    """
+    projected = [project_legacy_wan_fields(item) for item in items if _is_legacy_wan_record(item)]
+    return parse_records(LegacyWanConfig, projected, "Legacy WAN config")
 
 
 class NetworksEndpoint:
@@ -363,7 +385,65 @@ class NetworksEndpoint:
         path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
         response = await self._client._get(path, log_body=False)
         items = self._extract_legacy_wan_items(response)
-        projected = [
-            project_legacy_wan_fields(item) for item in items if _is_legacy_wan_record(item)
-        ]
-        return parse_records(LegacyWanConfig, projected, "Legacy WAN config")
+        return project_legacy_wan_configs(items)
+
+    async def get_legacy_network_config_bundle(self, site_name: str) -> LegacyNetworkConfigBundle:
+        """
+        Read ``rest/networkconf`` once and return its VPN and WAN views.
+
+        Makes a single ``GET .../api/s/{site_name}/rest/networkconf`` (with
+        ``log_body=False``) instead of the three that ``list_vpn_clients()``,
+        ``list_site_to_site_vpns()`` and ``get_legacy_wan_configs()`` make. The
+        views are built by the same projection helpers those methods use, with
+        two differences from the VPN methods:
+
+        - ``vpn_clients`` hold only the fields ``VpnClient`` declares.
+          ``list_vpn_clients()`` also keeps the raw extra fields, which can
+          include passwords and private keys.
+        - The envelope is checked as strictly as in ``get_legacy_wan_configs()``.
+          ``data`` that is neither null nor a list of objects raises, and null
+          or missing ``data`` is empty. The VPN methods accept a single record
+          in either place and ignore list items that are not objects.
+
+        An invalid WAN record fails only the WAN view, as it does for
+        ``get_legacy_wan_configs()`` alone: ``wan_configs`` is then ``None``,
+        ``wan_error`` holds the sanitized error and the VPN views are still
+        filled.
+
+        Args:
+            site_name: The classic site name (for example ``default``).
+
+        Returns:
+            The VPN clients, site-to-site VPNs and WAN configurations.
+
+        Raises:
+            UniFiAPIError: If the controller returns HTTP 200 with ``meta.rc == "error"``.
+            UniFiResponseError: If the controller returns a malformed payload
+                or an HTTP error.
+            UniFiAuthenticationError: If authentication fails.
+            UniFiNotFoundError: If the endpoint returns HTTP 404.
+            UniFiRateLimitError: If rate limited.
+            UniFiTimeoutError: If the request times out.
+            UniFiConnectionError: If the connection fails.
+
+        """
+        path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
+        response = await self._client._get(path, log_body=False)
+        items = self._extract_legacy_wan_items(response)
+        vpn_clients = project_vpn_clients(allowlist_vpn_client_fields(item) for item in items)
+        site_to_site_vpns = project_site_to_site_vpns(items)
+        try:
+            wan_configs: list[LegacyWanConfig] | None = project_legacy_wan_configs(items)
+        except UniFiResponseError as err:
+            # Drop the traceback: its frames hold the raw records.
+            return LegacyNetworkConfigBundle(
+                vpn_clients=vpn_clients,
+                site_to_site_vpns=site_to_site_vpns,
+                wan_configs=None,
+                wan_error=err.with_traceback(None),
+            )
+        return LegacyNetworkConfigBundle(
+            vpn_clients=vpn_clients,
+            site_to_site_vpns=site_to_site_vpns,
+            wan_configs=wan_configs,
+        )

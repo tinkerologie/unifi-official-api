@@ -32,6 +32,7 @@ from .device import (
     PortBytesMetrics,
     device_id_is_mac,
     parse_outlet_metrics,
+    parse_port_metrics,
 )
 from .dns import DNSPolicy, DNSPolicyMetadata, DNSRecordType
 from .firewall import (
@@ -63,6 +64,7 @@ from .lag import (
 )
 from .nat_rule import NatRule, is_predefined_nat_rule
 from .network import (
+    LegacyNetworkConfigBundle,
     LegacyWanConfig,
     Network,
     NetworkPurpose,
@@ -149,6 +151,7 @@ __all__ = [
     "PortBytesMetrics",
     "device_id_is_mac",
     "parse_outlet_metrics",
+    "parse_port_metrics",
     # DNS
     "DNSPolicy",
     "DNSPolicyMetadata",
@@ -177,6 +180,7 @@ __all__ = [
     "SwitchStackUnit",
     "SwitchStackUnitRole",
     # Network
+    "LegacyNetworkConfigBundle",
     "LegacyWanConfig",
     "Network",
     "NetworkPurpose",

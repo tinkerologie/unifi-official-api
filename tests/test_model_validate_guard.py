@@ -81,7 +81,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("network/endpoints/traffic_rules.py", "TrafficRulesEndpoint.list_traffic_rules"): (
         "lenient listing: catches ValidationError and skips the rule"
     ),
-    ("network/endpoints/vpn_clients.py", "VpnClientsEndpoint.list_vpn_clients"): (
+    ("network/endpoints/vpn_clients.py", "project_vpn_clients"): (
         "lenient listing: catches ValidationError and skips the client"
     ),
     ("protect/endpoints/_listing.py", "parse_listing"): (

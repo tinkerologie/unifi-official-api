@@ -13,8 +13,8 @@ from ..models import (
     Device,
     LegacyOutletMetrics,
     LegacyPortMetrics,
-    PortBytesMetrics,
     parse_outlet_metrics,
+    parse_port_metrics,
 )
 from ._pagination import list_paginated
 
@@ -381,120 +381,7 @@ class DevicesEndpoint:
 
         """
         legacy = await self.get_legacy_device_stats(site_name, device_mac)
-        if not legacy:
-            return LegacyPortMetrics()
-
-        port_table = legacy.get("port_table")
-        if not isinstance(port_table, list):
-            port_table = []
-
-        poe_ports: dict[int, float] = {}
-        port_bytes: dict[int, PortBytesMetrics] = {}
-
-        def _to_float(value: Any) -> float | None:
-            try:
-                return float(value)
-            except TypeError, ValueError:
-                return None
-
-        def _to_int(value: Any) -> int | None:
-            try:
-                return int(value)
-            except TypeError, ValueError:
-                return None
-
-        def _get_port_idx(port: dict[str, Any]) -> int | None:
-            idx = port.get("port_idx")
-            if idx is None:
-                idx = port.get("portIdx")
-            return _to_int(idx)
-
-        for port in port_table:
-            if not isinstance(port, dict):
-                continue
-
-            port_idx = _get_port_idx(port)
-            if port_idx is None:
-                continue
-
-            # Only include PoE data for ports with PoE hardware.
-            # The legacy API reports "poe_power": "0.00" even on non-PoE
-            # ports (e.g. UDM Pro), so we must check the port_poe flag.
-            poe_capable = port.get("port_poe", False) or port.get("portPoe", False)
-            if poe_capable:
-                poe_power = port.get("poe_power")
-                if poe_power is None:
-                    poe_power = port.get("poePower")
-                poe_w = _to_float(poe_power)
-                if poe_w is not None:
-                    poe_ports[port_idx] = poe_w
-
-            rx_bytes = port.get("rx_bytes")
-            if rx_bytes is None:
-                rx_bytes = port.get("rxBytes")
-            tx_bytes = port.get("tx_bytes")
-            if tx_bytes is None:
-                tx_bytes = port.get("txBytes")
-
-            rx_i = _to_int(rx_bytes)
-            tx_i = _to_int(tx_bytes)
-            if rx_i is not None or tx_i is not None:
-                port_bytes[port_idx] = PortBytesMetrics(
-                    rx_bytes=rx_i if rx_i is not None else 0,
-                    tx_bytes=tx_i if tx_i is not None else 0,
-                )
-
-        total_used = legacy.get("total_used_power")
-        if total_used is None:
-            total_used = legacy.get("totalUsedPower")
-        if total_used is None:
-            total_used = legacy.get("total_poe_power")
-        if total_used is None:
-            total_used = legacy.get("poe_total_power")
-
-        poe_total_w = _to_float(total_used)
-        if poe_total_w is None and poe_ports:
-            poe_total_w = float(sum(poe_ports.values()))
-
-        # Extract system stats if present (e.g. for devices without v1 UUID stats).
-        # ``system-stats`` carries the CPU/memory percentages; the similarly
-        # named ``sys_stats`` carries raw counters (loadavg_*, mem_total,
-        # mem_used) and has no cpu/mem keys at all. Real gateway consoles
-        # report both, so each key is resolved across both objects and the
-        # device root instead of committing to one object up front.
-        stat_sources = [
-            source
-            for source in (
-                legacy.get("system-stats"),
-                legacy.get("sys_stats"),
-                legacy,
-            )
-            if isinstance(source, dict)
-        ]
-
-        def _stat(key: str) -> Any:
-            for source in stat_sources:
-                value = source.get(key)
-                if value is not None:
-                    return value
-            return None
-
-        cpu = _stat("cpu")
-        mem = _stat("mem")
-        uptime = _stat("uptime")
-
-        cpu_utilization_pct = _to_float(cpu)
-        memory_utilization_pct = _to_float(mem)
-        uptime_sec = _to_int(uptime)
-
-        return LegacyPortMetrics(
-            poe_total_w=poe_total_w,
-            poe_ports=poe_ports,
-            port_bytes=port_bytes,
-            cpu_utilization_pct=cpu_utilization_pct,
-            memory_utilization_pct=memory_utilization_pct,
-            uptime_sec=uptime_sec,
-        )
+        return parse_port_metrics(legacy)
 
     async def get_outlet_metrics(
         self,
