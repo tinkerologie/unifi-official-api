@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-29
+
 ### Added
 
 - Add the pure `parse_port_metrics(legacy_device)` helper (exported from `unifi_official_api.network` and `unifi_official_api.network.models` next to `parse_outlet_metrics`) so consumers that already hold `/stat/device` data can normalize per-port PoE, byte and system metrics without the extra per-device request; `DevicesEndpoint.get_port_metrics()` now delegates to it with identical results (#149).
