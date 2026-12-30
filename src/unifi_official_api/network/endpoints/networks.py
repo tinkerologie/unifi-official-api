@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
@@ -18,6 +17,7 @@ from ..models import LegacyNetworkConfigBundle, LegacyWanConfig, Network
 from ..models.network import project_legacy_wan_fields
 from ._pagination import list_paginated
 from .vpn_clients import (
+    _API_ERROR_CODE_RE,
     allowlist_vpn_client_fields,
     project_site_to_site_vpns,
     project_vpn_clients,
@@ -37,7 +37,6 @@ _NON_WAN_PURPOSES: frozenset[str] = frozenset(
         "vpn-client",
     }
 )
-_API_ERROR_CODE_RE = re.compile(r"api\.err\.[A-Za-z0-9_.]+")
 
 
 def _is_legacy_wan_record(item: dict[str, Any]) -> bool:
@@ -300,7 +299,7 @@ class NetworksEndpoint:
 
         """
         path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
-        response = await self._client._get(path)
+        response = await self._client._get(path, log_body=False)
         data = response.get("data") if isinstance(response, dict) else None
         if not isinstance(data, list):
             return []

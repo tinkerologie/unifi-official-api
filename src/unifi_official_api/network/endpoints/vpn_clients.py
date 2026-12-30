@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from ..client import UniFiNetworkClient
 
 _LOGGER = logging.getLogger(__name__)
+_API_ERROR_CODE_RE = re.compile(r"api\.err\.[A-Za-z0-9_.]+")
 
 # Every key that fills a declared VpnClient field, by name or by alias.
 _VPN_CLIENT_KEYS = frozenset(VpnClient.model_fields) | {
@@ -101,8 +103,16 @@ class VpnClientsEndpoint:
         if isinstance(response, dict):
             meta = response.get("meta")
             if isinstance(meta, dict) and meta.get("rc") == "error":
-                msg = meta.get("msg", "UniFi Network API error")
-                raise UniFiResponseError(msg, status_code=200, response_body=str(response))
+                # The answer to a write can echo the record and its credentials,
+                # so the error keeps the console's error code and nothing else.
+                raw_msg = meta.get("msg")
+                cleaned_msg = raw_msg.strip() if isinstance(raw_msg, str) else ""
+                code = cleaned_msg if _API_ERROR_CODE_RE.fullmatch(cleaned_msg) else None
+                raise UniFiResponseError(
+                    code or "UniFi Network API error",
+                    status_code=200,
+                    api_error_code=code,
+                )
 
             data = response.get("data", response)
             if isinstance(data, list):
@@ -133,7 +143,7 @@ class VpnClientsEndpoint:
 
         """
         path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
-        items = self._extract_items(await self._client._get(path))
+        items = self._extract_items(await self._client._get(path, log_body=False))
         return project_site_to_site_vpns(items)
 
     async def list_vpn_connections(self, site_name: str = "default") -> list[dict[str, Any]]:
@@ -185,7 +195,7 @@ class VpnClientsEndpoint:
 
         """
         path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
-        response = await self._client._get(path)
+        response = await self._client._get(path, log_body=False)
         items = self._extract_items(response)
         return project_vpn_clients(items)
 
@@ -234,11 +244,11 @@ class VpnClientsEndpoint:
         """
         path = self._client.build_legacy_api_path(site_name, f"{ENDPOINT_NETWORKCONF}/{client_id}")
         record = self._match_vpn_client(
-            self._extract_items(await self._client._get(path)), client_id
+            self._extract_items(await self._client._get(path, log_body=False)), client_id
         )
         if record is None:
             list_path = self._client.build_legacy_api_path(site_name, ENDPOINT_NETWORKCONF)
-            list_items = self._extract_items(await self._client._get(list_path))
+            list_items = self._extract_items(await self._client._get(list_path, log_body=False))
             record = self._match_vpn_client(list_items, client_id)
         return record
 
@@ -282,7 +292,7 @@ class VpnClientsEndpoint:
 
         current_payload.update(kwargs)
 
-        put_response = await self._client._put(path, json_data=current_payload)
+        put_response = await self._client._put(path, json_data=current_payload, log_body=False)
         echo = self._match_vpn_client(self._extract_items(put_response), client_id)
         if echo is not None:
             written = written_record(echo, VpnClient, id_key=None)

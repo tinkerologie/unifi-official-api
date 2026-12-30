@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.11.1] - 2026-12-30
+
+### Security
+
+- Never log the body of a classic `rest/networkconf` response: `list_vpn_clients()`, `list_site_to_site_vpns()`, `get_vpn_client()`, `update_vpn_client()`, and `get_legacy_all()` now pass `log_body=False` so VPN passwords, private keys, and configuration files cannot appear in DEBUG logs.
+- Keep only the console's validated `api.err.*` error code (and drop the raw response body) when `VpnClientsEndpoint` raises `UniFiResponseError` for a rejected request.
+- Omit raw `response_body` from HTTP 4xx/5xx exceptions (`UniFiNotFoundError`, `UniFiRateLimitError`, `UniFiResponseError`) whenever a request specifies `log_body=False`, while still extracting validated `api_error_code`.
+- Add VPN, IPsec, RADIUS, and WAN credential field names (`openvpn_username`, `x_openvpn_password`, `openvpn_configuration`, `wireguard_client_configuration_file`, `x_wireguard_private_key`, `wireguard_client_preshared_key`, `x_ipsec_pre_shared_key`, `x_radius_secret`, `x_wan_password`) to `SENSITIVE_CREDENTIAL_KEYS` for transport log redaction and downstream diagnostics.
+- Restrict `VpnClient.__repr_args__()` to declared fields so `repr()` / `str()` never prints extra VPN credential fields.
+
 ## [3.11.0] - 2026-12-29
 
 ### Added

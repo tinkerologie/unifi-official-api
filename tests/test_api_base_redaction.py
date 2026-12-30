@@ -12,6 +12,12 @@ import pytest
 from tests.test_api_access_client import FakeResponse, fake_session, recorded_calls
 from unifi_official_api.auth import ApiKeyAuth
 from unifi_official_api.base import BaseUniFiClient, _redact
+from unifi_official_api.const import SENSITIVE_CREDENTIAL_KEYS
+from unifi_official_api.exceptions import (
+    UniFiNotFoundError,
+    UniFiRateLimitError,
+    UniFiResponseError,
+)
 
 
 class _ProbeClient(BaseUniFiClient):
@@ -118,6 +124,65 @@ class TestRedaction:
     def test_pin_key_is_case_insensitive(self) -> None:
         redacted = _redact(json.dumps({"PIN_CODE": "483920"}))
         assert "483920" not in redacted
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "openvpn_username",
+            "x_openvpn_password",
+            "openvpn_configuration",
+            "wireguard_client_configuration_file",
+            "x_wireguard_private_key",
+            "wireguard_client_preshared_key",
+            "x_ipsec_pre_shared_key",
+            "x_radius_secret",
+            "x_wan_password",
+        ],
+    )
+    def test_networkconf_credential_keys_are_redacted(self, key: str) -> None:
+        assert key in SENSITIVE_CREDENTIAL_KEYS
+        secret = "super-secret-vpn-material"
+        redacted_json = _redact(json.dumps({key: secret, "name": "keep"}))
+        assert secret not in redacted_json
+        assert "keep" in redacted_json
+        redacted_text = _redact(f'{{"{key}": "{secret}"')
+        assert secret not in redacted_text
+
+
+class TestLogBodyFalseHttpErrors:
+    """HTTP 4xx/5xx errors on log_body=False calls never retain raw bodies."""
+
+    @pytest.mark.parametrize(
+        ("status", "exc_type"),
+        [
+            (404, UniFiNotFoundError),
+            (429, UniFiRateLimitError),
+            (500, UniFiResponseError),
+        ],
+    )
+    async def test_http_error_omits_response_body_when_log_body_false(
+        self,
+        status: int,
+        exc_type: type[Exception],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        caplog.set_level(logging.DEBUG)
+        body = json.dumps(
+            {
+                "statusCode": status,
+                "code": "api.err.invalid",
+                "x_openvpn_password": "fake-vpn-password",
+                "wireguard_client_configuration_file": "fake-wg-profile",
+            }
+        )
+        client = _client(FakeResponse(status, body))
+        with pytest.raises(exc_type) as err:
+            await client._get("rest/networkconf", log_body=False)
+
+        assert getattr(err.value, "response_body", "sentinel") is None
+        assert getattr(err.value, "api_error_code", None) == "api.err.invalid"
+        assert "fake-" not in caplog.text
+        assert "fake-" not in f"{err.value!s} {err.value!r} {vars(err.value)!r}"
 
     def test_unrelated_keys_are_not_redacted(self) -> None:
         redacted = _redact(json.dumps({"pinned": "visible", "mapping": "visible"}))

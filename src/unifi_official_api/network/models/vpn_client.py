@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -19,3 +22,8 @@ class VpnClient(BaseModel):
     openvpn_id: int | None = Field(default=None, alias="openvpn_id")
     wireguard_id: int | None = Field(default=None, alias="wireguard_id")
     remote_host: str | None = Field(default=None, alias="remote_host")
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """Yield only declared fields so extra VPN credentials never appear in repr()."""
+        for name in type(self).model_fields:
+            yield name, getattr(self, name)
