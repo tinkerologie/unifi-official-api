@@ -32,6 +32,15 @@ SENSITIVE_CREDENTIAL_KEYS: Final[frozenset[str]] = frozenset(
         "x_iapp_key",
         "x_ssh_hostkey_fingerprint",
         "x_vwirekey",
+        "openvpn_username",
+        "x_openvpn_password",
+        "openvpn_configuration",
+        "wireguard_client_configuration_file",
+        "x_wireguard_private_key",
+        "wireguard_client_preshared_key",
+        "x_ipsec_pre_shared_key",
+        "x_radius_secret",
+        "x_wan_password",
     }
 )
 

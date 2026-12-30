@@ -1023,6 +1023,7 @@ class BaseUniFiClient(ABC):
 
         if status >= HTTPStatus.BAD_REQUEST:
             self._log_debug_response_body(status, response_text, log_body=log_body)
+            error_body = response_text if log_body else None
             if status == HTTPStatus.UNAUTHORIZED:
                 raise UniFiAuthenticationError(
                     "Authentication failed. Check your API key.",
@@ -1041,7 +1042,7 @@ class BaseUniFiClient(ABC):
                 raise UniFiNotFoundError(
                     "Resource not found",
                     status_code=status,
-                    response_body=response_text,
+                    response_body=error_body,
                     api_error_code=_api_error_code(response_text),
                 )
 
@@ -1049,7 +1050,7 @@ class BaseUniFiClient(ABC):
                 raise UniFiRateLimitError(
                     "Rate limited by API",
                     status_code=status,
-                    response_body=response_text,
+                    response_body=error_body,
                     retry_after=parse_retry_after(response.headers),
                     api_error_code=_api_error_code(response_text),
                 )
@@ -1063,7 +1064,7 @@ class BaseUniFiClient(ABC):
             raise UniFiResponseError(
                 message,
                 status_code=status,
-                response_body=response_text,
+                response_body=error_body,
                 api_error_code=_api_error_code(response_text),
                 retry_after=retry_after,
             )

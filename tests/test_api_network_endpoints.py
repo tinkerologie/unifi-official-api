@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any, Self
 
 import pytest
@@ -953,6 +954,95 @@ async def test_vpn_clients_list_vpn_clients_pins_request_and_filters() -> None:
     req = session.requests[0]
     assert req["method"] == "GET"
     assert req["url"] == "https://192.168.1.1/proxy/network/api/s/default/rest/networkconf"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda c: c.vpn_clients.list_vpn_clients(),
+        lambda c: c.vpn_clients.list_site_to_site_vpns(),
+        lambda c: c.vpn_clients.get_vpn_client("default", "vpn-1"),
+        lambda c: c.vpn_clients.update_vpn_client("default", "vpn-1", enabled=False),
+        lambda c: c.networks.get_legacy_all("default"),
+    ],
+    ids=["list_clients", "list_site_to_site", "get", "update", "networks"],
+)
+@pytest.mark.parametrize("listing_only", [False, True], ids=["direct", "listing"])
+async def test_networkconf_bodies_stay_out_of_debug_logs(
+    call: Callable[[UniFiNetworkClient], Awaitable[Any]],
+    listing_only: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Classic network records hold VPN credentials, so their bodies are never logged."""
+    record = {
+        "openvpn_configuration": "fake-openvpn-profile",
+        "wireguard_client_configuration_file": "fake-wireguard-profile",
+        "x_openvpn_password": "fake-vpn-password",
+        "_id": "vpn-1",
+        "name": "VPN 1",
+        "purpose": "vpn-client",
+    }
+    listing = {"data": [record]}
+    # An empty first answer makes get and update fall back to the listing.
+    session = _Session([{"data": []}, listing, listing] if listing_only else [listing, listing])
+
+    with caplog.at_level("DEBUG"):
+        await call(_client(session))
+
+    assert "<body omitted" in caplog.text
+    assert "fake-" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("msg", "expected", "expected_code"),
+    [
+        ("api.err.InvalidPayload", "api.err.InvalidPayload", "api.err.InvalidPayload"),
+        ("Invalid x_openvpn_password: fake-vpn-password", "UniFi Network API error", None),
+        (None, "UniFi Network API error", None),
+    ],
+    ids=["error_code", "free_text", "missing"],
+)
+async def test_rejected_vpn_update_error_carries_no_credentials(
+    msg: str | None, expected: str, expected_code: str | None
+) -> None:
+    """A rejected write can echo the record, so the error keeps only an error code."""
+    record = {"_id": "vpn-1", "purpose": "vpn-client", "x_openvpn_password": "fake-vpn-password"}
+    session = _Session(
+        [{"data": [record]}, {"meta": {"rc": "error", "msg": msg}, "data": [record]}]
+    )
+
+    with pytest.raises(UniFiResponseError) as err:
+        await _client(session).vpn_clients.update_vpn_client("default", "vpn-1", enabled=False)
+
+    assert session.requests[-1]["method"] == "PUT"
+    assert err.value.message == expected
+    assert err.value.api_error_code == expected_code
+    assert err.value.response_body is None
+    assert "fake-" not in f"{err.value!s} {err.value!r} {vars(err.value)!r}"
+
+
+def test_vpn_client_repr_omits_extra_credentials() -> None:
+    """VpnClient repr/str must omit extra fields so VPN secrets never leak."""
+    client = VpnClient.model_validate(
+        {
+            "_id": "vpn-1",
+            "name": "Travel VPN",
+            "purpose": "vpn-client",
+            "vpn_type": "openvpn-client",
+            "enabled": True,
+            "openvpn_username": "fake-vpn-user",
+            "x_openvpn_password": "fake-vpn-password",
+            "openvpn_configuration": "remote fake-openvpn-profile 1194",
+            "wireguard_client_configuration_file": "[Interface] PrivateKey = fake-wg-file",
+        }
+    )
+
+    rendered = f"{client!r} {client!s}"
+    assert "Travel VPN" in rendered
+    assert "fake-" not in rendered
+    assert "x_openvpn_password" not in rendered
+    assert client.model_extra is not None
+    assert client.model_extra["x_openvpn_password"] == "fake-vpn-password"
 
 
 async def test_vpn_clients_update_vpn_client_pins_request_and_fallback() -> None:

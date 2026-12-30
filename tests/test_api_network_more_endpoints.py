@@ -1588,7 +1588,7 @@ async def test_vpn_clients_extract_networkconf_and_get_vpn_client_branches() -> 
     # 1. Envelope error
     with pytest.raises(UniFiResponseError) as exc_info:
         await client.vpn_clients.list_vpn_clients("default")
-    assert "Networkconf error" in exc_info.value.message
+    assert exc_info.value.message == "UniFi Network API error"
 
     # 2. Single dict in list_site_to_site_vpns
     res2 = await client.vpn_clients.list_site_to_site_vpns("default")

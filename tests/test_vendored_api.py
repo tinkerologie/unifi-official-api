@@ -363,7 +363,9 @@ async def test_list_site_to_site_vpns_filters_site_vpn_entries() -> None:
         {"id": "tun1", "name": "Office", "vpn_type": "ipsec-vpn", "enabled": True},
         {"id": "tun2", "name": None, "vpn_type": None, "enabled": False},
     ]
-    client._get.assert_awaited_once_with("/proxy/network/api/s/default/rest/networkconf")
+    client._get.assert_awaited_once_with(
+        "/proxy/network/api/s/default/rest/networkconf", log_body=False
+    )
 
 
 async def test_sites_get_all_handles_missing_id_payload() -> None:
@@ -3366,7 +3368,9 @@ async def test_vpn_clients_endpoint_list_vpn_clients() -> None:
     assert clients[0].id == "vpn1"
     assert clients[0].name == "Privado VPN"
     assert clients[0].enabled is True
-    client._get.assert_awaited_once_with("/proxy/network/api/s/default/rest/networkconf")
+    client._get.assert_awaited_once_with(
+        "/proxy/network/api/s/default/rest/networkconf", log_body=False
+    )
 
 
 async def test_vpn_clients_endpoint_list_vpn_clients_unwrapped_and_empty() -> None:
@@ -3414,7 +3418,7 @@ async def test_vpn_clients_endpoint_list_vpn_clients_error_envelope_raises() -> 
     )
     with pytest.raises(UniFiResponseError) as exc_info:
         await client.vpn_clients.list_vpn_clients("default")
-    assert exc_info.value.message == "API error"
+    assert exc_info.value.message == "UniFi Network API error"
     assert exc_info.value.status_code == 200
 
 
@@ -3503,6 +3507,7 @@ async def test_vpn_clients_endpoint_update_vpn_client() -> None:
             "purpose": "vpn-client",
             "enabled": False,
         },
+        log_body=False,
     )
 
 
